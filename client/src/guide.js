@@ -1,4 +1,4 @@
-export const TEAMS = { dan: 'Dân Làng', soi: 'Ma Sói', rieng: 'Thứ Ba' };
+export const TEAMS = { dan: 'Phe Dân Làng', soi: 'Phe Ma Sói', rieng: 'Phe thứ ba' };
 export const GOAL = { dan: 'Loại hết Ma Sói.', soi: 'Phe Sói đông bằng phần còn lại, khi phe thứ ba đã chết hết.', chan_doi: 'Bị dân làng treo cổ.', thoi_sao: 'Mọi người còn sống đều bị thôi miên.', giao_chu: 'Mọi người còn sống đều theo giáo phái.', nhan_ban: 'Theo phe của vai được kế thừa.', soi_don: 'Là kẻ phe Sói duy nhất còn lại khi Sói thắng.' };
 // [icon, chức năng, mẹo] — khớp với luật trong server/src/game.js
 export const GUIDE = {

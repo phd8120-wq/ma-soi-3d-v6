@@ -1,4 +1,4 @@
-# Ma Sói Online 3D
+# LÀNG SÓI
 Cần Node.js 20+.
 
 ```

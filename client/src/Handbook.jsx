@@ -4,8 +4,8 @@ import { GUIDE, GOAL, TEAMS } from './guide.js';
 export default function Handbook({ onClose }) {
   const [q, setQ] = useState(''), [team, setTeam] = useState('');
   const list = Object.entries(ROLES).filter(([k, r]) => (!team || r.team === team) && (r.name + GUIDE[k][1]).toLowerCase().includes(q.trim().toLowerCase()));
-  return <div className="modal" role="dialog" aria-modal="true" aria-label="Luật chơi" onClick={e => e.target === e.currentTarget && onClose()} onKeyDown={e => e.key === 'Escape' && onClose()}><div className="card sheet">
-    <div className="row"><h2>Luật chơi & chức năng</h2><button onClick={onClose}>Đóng</button></div>
+  return <div className="modal" role="dialog" aria-modal="true" aria-label="Sổ tay sinh tồn cho người mới" onClick={e => e.target === e.currentTarget && onClose()} onKeyDown={e => e.key === 'Escape' && onClose()}><div className="card sheet">
+    <div className="row"><h2>Sổ tay sinh tồn cho người mới</h2><button onClick={onClose}>Đóng</button></div>
     <p>Đêm: các vai hành động. Ngày: thảo luận, bỏ phiếu, rồi biểu quyết treo hoặc tha. Điểm dương lợi cho Dân, âm lợi cho Sói.</p>
     <input autoFocus placeholder="Tìm vai trò hoặc chức năng" value={q} onChange={e => setQ(e.target.value)} />
     <div className="tabs">{[['', 'Tất cả'], ...Object.entries(TEAMS)].map(([k, v]) => <button key={k} className={team === k ? 'on' : ''} onClick={() => setTeam(k)}>{v}</button>)}</div>
