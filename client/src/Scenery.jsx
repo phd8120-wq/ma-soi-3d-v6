@@ -20,8 +20,8 @@ function Sky({ mode }) {
   useFrame(({ clock }) => {
     if (since.current.mode !== mode) since.current = { mode, t: clock.elapsedTime };
     const dawn = mode === 'day' && clock.elapsedTime - since.current.t < 6, night = mode === 'night';
-    col.set(night ? '#0b1437' : mode === 'dusk' ? '#f4845f' : dawn ? '#ffc6a8' : '#8fd3ff');
-    (scene.background ??= col.clone()).lerp(col, 0.02);
+    col.set(mode === 'omen' ? '#5c020a' : night ? '#0b1437' : mode === 'dusk' ? '#f4845f' : dawn ? '#ffc6a8' : '#8fd3ff');
+    (scene.background ??= col.clone()).lerp(col, mode === 'omen' || mode === 'calm' ? 0.1 : 0.02);
     sun.current.color.lerp(col.set(night ? '#7f9cff' : mode === 'dusk' || dawn ? '#ffb070' : '#fff4df'), 0.02);
     sun.current.intensity = THREE.MathUtils.lerp(sun.current.intensity, night ? 0.6 : 1.7, 0.02);
     amb.current.intensity = THREE.MathUtils.lerp(amb.current.intensity, night ? 0.45 : 1, 0.02);
@@ -42,7 +42,7 @@ export default function Scenery({ mode, R }) {
   return <><Sky mode={mode} />
     {night && <><Stars radius={60} count={1200} factor={3} /><mesh position={[-18, 16, -22]}><sphereGeometry args={[2.4, 24, 24]} /><meshBasicMaterial color="#fff6c9" /></mesh>
       <Live n={30} c="#d9ff66" basic step={(i, t) => [Math.sin(i * 7 + t * 0.3) * (2 + i % 6), 0.8 + Math.sin(t + i) * 0.5 + i % 3 * 0.4, Math.cos(i * 5 + t * 0.25) * (2 + i % 5), 0.05]} /></>}
-    {!night && <Live n={20} c="#ffffff" step={(i, t) => [((Math.floor(i / 4) * 17 + t * 0.6) % 70) - 35 + (i % 4) * 1.3, 13 + Math.floor(i / 4) % 2 * 2 + (i % 2) * 0.5, -24, 1.4, 0.9, 1]} />}
+    {!night && <Live n={20} c={mode === 'omen' ? '#3b0a0a' : '#ffffff'} step={(i, t) => [((Math.floor(i / 4) * 17 + t * 0.6) % 70) - 35 + (i % 4) * 1.3, 13 + Math.floor(i / 4) % 2 * 2 + (i % 2) * 0.5, -24, 1.4, 0.9, 1]} />}
     <Inst items={items.trunk} c="#8d5a2b"><cylinderGeometry args={[1, 1, 1, 6]} /></Inst>
     <Inst items={items.leaf} c="#2f9e44">{ball}</Inst><Inst items={items.top} c="#51cf66">{ball}</Inst>
     <Inst items={items.fence} c="#c68b59">{box}</Inst><Inst items={items.post} c="#343a40">{box}</Inst>

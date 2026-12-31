@@ -55,6 +55,18 @@ test('Sói Con chết: chỉ đêm kế tiếp được cắn 2', `soi_con soi $
   s.lynch(0); s.until('night', 'soi'); const two = s.me.p1.bites; s.lynch(2); s.until('night', 'soi'); return two === 2 && s.me.p1.bites === 1; });
 test('Không ai sống sót thì không phe nào thắng', `tho_san soi ${V}`, s => {
   s.bite(1, 0); s.until('hunter'); s.act(0, 1); s.g().hunters.length = 0; s.P(2).alive = false; s.until('ended'); return s.room.winner === 'hoa'; });
+test('Thợ Săn chết kéo theo người đã ghim', `tho_san soi ${V} ${V} ${V} ${V} ${V}`, s => {
+  s.until('night', 'tho_san'); s.act(0, 3); s.bite(1, 0); s.until('day'); return !s.P(0).alive && !s.P(3).alive; });
+test('Người bị trùm bao không bỏ phiếu được', `phap_su_cam soi ${V} ${V} ${V} ${V}`, s => {
+  s.until('night', 'phap_su_cam'); s.act(0, 2); s.until('vote'); s.game.vote('p2', 'p3'); return !s.room.votes.has('p2'); });
+test('Kẻ Say Rượu đã chết không đổi vai', `say_ruou soi ${V} ${V} ${V} ${V} ${V}`, s => {
+  s.lynch(0); s.lynch(2); s.until('night'); return s.P(0).role === 'say_ruou'; });
+test('Nạn nhân Ma Cà Rồng gục vào cuối ngày sau', `ma_ca_rong soi ${V} ${V} ${V} ${V} ${V}`, s => {
+  s.until('night', 'ma_ca_rong'); s.act(0, 2); s.until('day'); const alive = s.P(2).alive; s.lynch(3); s.until('night'); return alive && !s.P(2).alive; });
+test('Phước lành cứu khỏi Sói', `muc_su soi ${V} ${V} ${V} ${V}`, s => {
+  s.until('night', 'muc_su'); s.act(0, 2); s.bite(1, 2); s.until('day'); return s.P(2).alive; });
+test('Người bị Bà Già đuổi không bị bầu', `ba_gia soi ${V} ${V} ${V} ${V}`, s => {
+  s.until('night', 'ba_gia'); s.act(0, 2); s.until('vote'); s.game.vote('p3', 'p2'); return !s.room.votes.has('p3'); });
 const selfVote = live => s => { s.until('vote'); ['p0', 'p1', 'p2', 'p3', 'p4'].forEach(v => s.game.vote(v, 'p1'));
   if (s.room.phase !== 'judge') return false; s.judgeAll(live); s.until('night'); return s.P(1).alive === live; };
 test('Tự bỏ phiếu treo cổ mình', `soi ${V} ${V} ${V} ${V}`, selfVote(false));
@@ -99,7 +111,8 @@ function play(seed) {
   const pick = (list = all.filter(p => p.alive)) => list[rnd(list.length)]?.id;
   const owed = new Set(); // Thợ Săn đã chết, chưa được bắn
   const check = () => {
-    all.forEach((p, i) => { if (prev[i].alive && !p.alive && p.role === 'tho_san' && !g().powerless) owed.add(p.id); });
+    all.forEach((p, i) => { const j = all.findIndex(q => q.id === g().pins.get(p.id)); // người bị ghim chết theo ngay, không còn pha bắn
+      if (prev[i].alive && !p.alive && p.role === 'tho_san' && !g().powerless && !(j >= 0 && prev[j].alive && !all[j].alive)) owed.add(p.id); });
     if (room.phase === 'hunter') owed.delete(g().hunter);
     if (room.phase === 'ended' && room.winner !== 'chan_doi' && owed.size) note('Thợ Săn chết mà không được bắn', seed);
     const c = g().copy;
@@ -109,7 +122,7 @@ function play(seed) {
       const o = prev[i];
       if (!o.alive && p.alive) note('người chết sống lại', seed);
       if (o.role !== p.role) {
-        const legal = (o.role === 'tien_tri_tap_su' && p.role === 'tien_tri') || (o.role === 'soi_nguyen' && p.role === 'soi') ||
+        const legal = o.role === 'say_ruou' || (o.role === 'tien_tri_tap_su' && p.role === 'tien_tri') || (o.role === 'soi_nguyen' && p.role === 'soi') ||
           (o.role === 'nhan_ban' && g().copy?.by === p.id && !room.players.get(g().copy.of).alive);
         if (!legal) note(`đổi vai sai: ${o.role} thành ${p.role}`, seed);
       }
@@ -118,8 +131,9 @@ function play(seed) {
     if (g().lovers) { const [a, b] = g().lovers.map(id => room.players.get(id)); if (a.alive !== b.alive) note('cặp đôi còn lại một người', seed); }
     const live = all.filter(p => p.alive), w = live.filter(p => WOLVES.includes(p.role)).length;
     const evil = live.filter(p => ROLES[p.role].team === 'soi').length, third = live.some(p => ROLES[p.role].team === 'rieng');
+    const v = live.filter(q => q.role === 'ma_ca_rong').length;
     const wolfWin = w > 0 && !third && evil >= live.length - evil;
-    if (['day', 'vote'].includes(room.phase) && live.length && ((!w && !g().turning) || wolfWin)) note('đủ điều kiện thắng nhưng ván chưa dừng', seed);
+    if (['day', 'vote'].includes(room.phase) && live.length && ((!w && !v && !g().turning) || wolfWin || (v && !w && v >= live.length - v))) note('đủ điều kiện thắng nhưng ván chưa dừng', seed);
     if (room.phase === 'ended') {
       if (room.winner === 'dan' && (w || !live.length || g().turning)) note('Dân thắng sai', seed);
       if ((room.winner === 'soi' || room.winner === 'soi_don') && !wolfWin) note('Sói thắng sai', seed);

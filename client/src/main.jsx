@@ -21,7 +21,7 @@ function App() {
   const [error, setError] = useState(''), [now, setNow] = useState(Date.now());
 
   const [fx, setFx] = useState([]), [chat, setChat] = useState([]), [pick, setPick] = useState([]);
-  const [sent, setSent] = useState({}), [myVote, setVote] = useState(null), [myJudge, setJudge] = useState({});
+  const [sent, setSent] = useState({}), [myVote, setVote] = useState(null), [myJudge, setJudge] = useState({}), [poison, setPoison] = useState(false);
   const [online, setOnline] = useState(false), [book, setBook] = useState(false);
 
   useEffect(() => {
@@ -66,25 +66,25 @@ function App() {
     return () => { clearTimeout(t); stop?.(); };
   }, [stage]);
   useEffect(() => {
-    setPick([]); setSent({}); setVote(null); setJudge({});
+    setPick([]); setSent({}); setVote(null); setJudge({}); setPoison(false);
     // giữ dấu soi của Tiên Tri, xóa hiệu ứng đêm cũ
-    if (!night) setFx(l => l.filter(e => e.kind === 'seer' || e.kind === 'shoot'));
+    if (!night) setFx(l => l.filter(e => ['seer', 'shoot', 'soul', 'inherit'].includes(e.kind)));
     if (room?.phase === 'lobby') { setFx([]); setChat([]); }
   }, [room?.phase, room?.step]);
 
-  const KIND = { soi: 'wolf', bao_ve: 'guard', tien_tri: 'seer', phap_su_soi: 'seer', ba_dong: 'seer', tham_tu: 'pi', phap_su_cam: 'mute', thoi_sao: 'charm', nhan_ban: 'charm', giao_chu: 'cult', cupid: 'cupid' };
+  const KIND = { bao_ve: 'guard', tien_tri: 'seer', phap_su_soi: 'sorc', ba_dong: 'seer', tham_tu: 'pi', phap_su_cam: 'mute', thoi_sao: 'pipe', tho_san: 'shoot', muc_su: 'bless', ba_gia: 'hag', xui_giuc: 'incite', hao_quang: 'aura', ma_ca_rong: 'drain', nhan_ban: 'mirror', giao_chu: 'cult', cupid: 'cupid' };
   // chạy hiệu ứng và khóa nút ngay, gửi server song song
   function act(a) {
     const to = a.targets?.[0] ?? a.target ?? me.id;
     const kind = a.type === 'skip' ? null : a.type === 'ring' ? 'bell' : a.type || (room.phase === 'hunter' ? 'shoot' : KIND[room.step]);
-    if (kind) setFx(l => [...l, { kind, from: me.id, to, to2: a.target2, local: true, at: performance.now(), key: Math.random() }]);
-    setSent(s => ({ ...s, [a.type === 'save' || a.type === 'poison' ? a.type : 'done']: true }));
+    if (kind) setFx(l => [...l, { kind, from: me.id, to, to2: a.target2, orb: room.step === 'tien_tri', local: true, at: performance.now(), key: Math.random() }]);
+    setSent(s => ({ ...s, [['save', 'poison', 'alpha'].includes(a.type) ? a.type : 'done']: true }));
     setPick([]);
     socket.emit('game:act', a);
   }
   function choose(id) {
     const t = room?.players.find(p => p.id === id), mine = room?.players.find(p => p.id === me?.id);
-    if (!t || !me) return;
+    if (!t || !me || (['vote', 'judge'].includes(room.phase) && room.muted === me.id)) return;
     if (room.phase === 'vote') {
       if (!mine.alive || !t.alive || (id === me.id && me.role === 'ngo')) return;
       play('click'); setVote(id); return socket.emit('game:vote', id);
@@ -92,10 +92,11 @@ function App() {
     if (!me.turn || sent.done) return;
     const night = room.phase === 'night';
     if (night && me.role === 'ba_dong' ? t.alive : !t.alive) return;
-    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
-    if (night && me.role === 'phu_thuy') return !me.used.poison && !sent.poison && act({ type: 'poison', target: id });
+    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao', 'tho_san'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
+    if (night && ['ma_ca_rong'].includes(me.role) && me.mates.includes(id)) return;
+    if (night && me.role === 'phu_thuy') return poison && !me.used.poison && !sent.poison && act({ type: 'poison', target: id });
     play('click');
-    const need = !night ? 1 : room.step === 'soi' ? me.bites : ['cupid', 'thoi_sao'].includes(me.role) ? 2 : 1;
+    const need = !night ? 1 : room.step === 'soi' ? me.bites : ['cupid', 'thoi_sao', 'con_do'].includes(me.role) ? 2 : 1;
     const next = [...new Set([...pick, id])];
     if (next.length < need) return setPick(next);
     act(night && room.step === 'soi' ? { targets: next } : { target: next[0], target2: next[1] });
@@ -125,7 +126,7 @@ function App() {
         <button disabled={code.length !== 6} onClick={() => go('room:join', code)}>Tham gia sinh tồn</button>
       </div>}
       {room?.phase === 'lobby' && <Lobby room={room} isHost={room.hostId === myId} onError={setError} />}
-      {room && room.phase !== 'lobby' && <Hud room={view} me={me} now={now} pick={pick} chat={chat} choose={choose} sent={sent} act={act} judge={judge} myVote={myVote} onError={setError} />}
+      {room && room.phase !== 'lobby' && <Hud room={view} me={me} now={now} pick={pick} chat={chat} choose={choose} sent={sent} act={act} judge={judge} poison={poison} setPoison={setPoison} myVote={myVote} onError={setError} />}
       {error && <p role="alert">{error}</p>}
     </aside>
   </>;

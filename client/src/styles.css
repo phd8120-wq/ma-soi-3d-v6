@@ -47,3 +47,7 @@ svg.logo{width:190px;margin:auto;filter:drop-shadow(0 0 16px #7f1d1d)}
 @keyframes ooze{from{transform:scaleY(.6)}}@keyframes fall{0%,40%{opacity:1;transform:none}100%{opacity:0;transform:translateY(10px)}}
 @media(max-width:700px){nav{gap:6px}nav button{font-size:13px;padding:7px 8px}}
 @media(prefers-reduced-motion:reduce){.drips i,.drop{animation:none}}
+.mark{font-size:22px;white-space:nowrap;animation:bob 1.2s ease-in-out infinite alternate}.mark.save{color:#22c55e}.mark.poison{color:#ef4444;text-shadow:0 0 8px #f00}@keyframes bob{to{transform:translateY(-6px)}}
+.mark.notes,.mark .notes{color:#2dd4bf;text-shadow:0 0 8px #14b8a6}.fang{filter:sepia(1) saturate(8) hue-rotate(-50deg)}.tanner{padding:14px;border-radius:12px;text-align:center;font-size:22px;background:linear-gradient(#f59e0b,#b45309);color:#fff}
+.board{font:700 26px Philosopher,serif;color:#fff7e6;letter-spacing:.2em;white-space:nowrap}
+.card2{font:700 14px Philosopher,serif;white-space:nowrap;padding:3px 9px;border-radius:5px;border:2px solid #fff;color:#fff}.gold{background:#b45309}.ngo{background:#b91c1c}.hoa_binh{background:#15803d}

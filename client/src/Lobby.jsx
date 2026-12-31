@@ -19,8 +19,8 @@ export default function Lobby({ room, isHost, onError }) {
       <p>Cân bằng {score > 0 && '+'}{score}: {score > 2 ? 'nghiêng về Dân' : score < -2 ? 'nghiêng về Sói' : 'khá cân'}</p>
       <div className="bar"><i style={{ left: `${50 - Math.max(-20, Math.min(20, score)) * 2.4}%` }} /></div>
       <div className="row"><span>Dân</span>Sói</div>
-      {Object.entries(TEAMS).map(([team, title]) => <div key={team}><h3>{title}</h3><div className="grid">{Object.entries(ROLES).filter(([, r]) => r.team === team).map(([k, r]) => { const v = cfg[k] || 0; return <div className={`role ${team} ${v ? 'on' : ''}`} key={k}>
-        <b className="icon">{GUIDE[k][0]}</b><span>{r.name}</span><small>{r.pt > 0 && '+'}{r.pt} điểm</small>
+      {Object.entries(TEAMS).map(([team, title]) => <div key={team}><h3>{title}</h3><div className="grid">{Object.entries(ROLES).filter(([, r]) => r.team === team && r.max > 0).map(([k, r]) => { const v = cfg[k] || 0; return <div className={`role ${team} ${v ? 'on' : ''}`} key={k}>
+        <b className="icon">{GUIDE[k][0]}</b><span>{r.name}</span><small>{r.pt > 0 && '+'}{r.pt} điểm, tối đa {r.max}</small>
         <div className="step">{k !== 'dan_lang' && isHost && <button aria-label={`Bớt ${r.name}`} disabled={!v} onClick={() => send('roles', k, v - 1)}>−</button>}<b>{v}</b>{k !== 'dan_lang' && isHost && <button aria-label={`Thêm ${r.name}`} disabled={v >= r.max} onClick={() => send('roles', k, v + 1)}>+</button>}</div>
       </div>; })}</div></div>)}
       <h3>Thời gian (giây)</h3>
