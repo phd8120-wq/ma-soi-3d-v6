@@ -17,14 +17,15 @@ function Live({ n, c, step, basic }) {
 // trời, mặt trời/trăng và ánh sáng đổi màu từ từ
 function Sky({ mode }) {
   const { scene } = useThree(), sun = useRef(), amb = useRef(), since = useRef({ mode, t: 0 }), col = useMemo(() => new THREE.Color(), []);
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
+    const k = 1 - 0.98 ** (dt * 60); // cùng tốc độ trên máy nhanh hay chậm
     if (since.current.mode !== mode) since.current = { mode, t: clock.elapsedTime };
     const dawn = mode === 'day' && clock.elapsedTime - since.current.t < 6, night = mode === 'night';
     col.set(mode === 'omen' ? '#5c020a' : night ? '#0b1437' : mode === 'dusk' ? '#f4845f' : dawn ? '#ffc6a8' : '#8fd3ff');
-    (scene.background ??= col.clone()).lerp(col, mode === 'omen' || mode === 'calm' ? 0.1 : 0.02);
-    sun.current.color.lerp(col.set(night ? '#7f9cff' : mode === 'dusk' || dawn ? '#ffb070' : '#fff4df'), 0.02);
-    sun.current.intensity = THREE.MathUtils.lerp(sun.current.intensity, night ? 0.6 : 1.7, 0.02);
-    amb.current.intensity = THREE.MathUtils.lerp(amb.current.intensity, night ? 0.45 : 1, 0.02);
+    (scene.background ??= col.clone()).lerp(col, mode === 'omen' || mode === 'calm' ? 1 - 0.9 ** (dt * 60) : k);
+    sun.current.color.lerp(col.set(night ? '#7f9cff' : mode === 'dusk' || dawn ? '#ffb070' : '#fff4df'), k);
+    sun.current.intensity = THREE.MathUtils.lerp(sun.current.intensity, night ? 0.6 : 1.7, k);
+    amb.current.intensity = THREE.MathUtils.lerp(amb.current.intensity, night ? 0.45 : 1, k);
   });
   return <><hemisphereLight ref={amb} args={['#dfeaff', '#4a6b3a', 1]} /><directionalLight ref={sun} position={[10, 20, 8]} intensity={1.7} />
     <directionalLight position={[-8, 8, -14]} color="#a5b4ff" intensity={0.9} /></>;

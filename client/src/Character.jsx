@@ -92,7 +92,7 @@ Object.assign(LOOK, {
 });
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, onClick }) {
+export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
   const root = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null }).current;
   const [shown, setShown] = useState(role);
@@ -139,6 +139,8 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
     if (flying) bats.current.children.forEach((c, i) => { c.position.set(Math.sin(now * 6 + i * 1.3) * 0.7, 1.6 + Math.cos(now * 5 + i) * 0.5, Math.cos(now * 4 + i * 2) * 0.6); c.children.forEach((w, k) => (w.rotation.z = (k ? -1 : 1) * Math.sin(now * 22 + i) * 0.7)); });
     if (action?.bad && acting) { b.rotation.x = -1.4; b.position.y = 0; }
     if (lift) b.position.y += lift;
+    if (tossed && moving) b.position.y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
+    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) head.current.rotation.x = -0.8; // tru riêng với trăng
     ring.current.visible = spin;
     if (spin) ring.current.scale.setScalar(0.5 + m * 1.2);
     smoke.current.visible = wolf && m < 1.4;

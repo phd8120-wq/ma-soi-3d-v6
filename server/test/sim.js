@@ -106,7 +106,7 @@ function play(seed) {
     roles[k] = 1; special++;
   }
   const s = setup(n, rnd, roles), { room, game, me, g } = s, all = [...room.players.values()];
-  const err = game.start(); if (err) return note('không bắt đầu được: ' + err, seed);
+  const err = game.start(); if (err) return err.startsWith('Tối đa 12') ? undefined : note('không bắt đầu được: ' + err, seed);
   let prev = all.map(p => ({ role: p.role, alive: p.alive }));
   const pick = (list = all.filter(p => p.alive)) => list[rnd(list.length)]?.id;
   const owed = new Set(); // Thợ Săn đã chết, chưa được bắn

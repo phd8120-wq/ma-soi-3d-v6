@@ -33,8 +33,8 @@ function App() {
     }));
     socket.on('disconnect', () => setOnline(false));
     socket.on('chat', m => setChat(l => [...l.slice(-40), m]));
-    let joined = null;
-    socket.on('room:state', s => { joined = s.code; setRoom({ ...s, deadline: Date.now() + s.msLeft }); if (s.phase === 'lobby') setMe(null); });
+    let joined = null, last = null;
+    socket.on('room:state', s => { joined = s.code; if (last === 'ended' && s.phase !== 'ended') setFx(l => l.filter(f => performance.now() - f.at < 1500)); last = s.phase; setRoom({ ...s, deadline: Date.now() + s.msLeft }); if (s.phase === 'lobby') setMe(null); });
     socket.on('game:me', setMe);
     socket.on('connect', () => { setOnline(true); setError(''); if (joined) socket.emit('room:join', joined, r => r.error && setError(r.error)); });
     // socket.active = đang tự thử lại (vd. Render đang khởi động); false = server từ chối
@@ -92,7 +92,7 @@ function App() {
     if (!me.turn || sent.done) return;
     const night = room.phase === 'night';
     if (night && me.role === 'ba_dong' ? t.alive : !t.alive) return;
-    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao', 'tho_san'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
+    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao', 'tho_san', 'con_do'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
     if (night && ['ma_ca_rong'].includes(me.role) && me.mates.includes(id)) return;
     if (night && me.role === 'phu_thuy') return poison && !me.used.poison && !sent.poison && act({ type: 'poison', target: id });
     play('click');
