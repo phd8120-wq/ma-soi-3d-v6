@@ -5,6 +5,9 @@ import Lobby from './Lobby.jsx';
 import Hud from './Hud.jsx';
 import { socket, profile } from './socket.js';
 import { auth, loginGoogle, watchUser } from './firebase.js';
+import Handbook from './Handbook.jsx';
+import SoundControl from './SoundControl.jsx';
+import { play, drumRoll, setMode } from './sound.js';
 import './styles.css';
 
 const demo = Array.from({ length: 10 }, (_, i) => ({ id: 'd' + i, name: 'Nhà ' + (i + 1) }));
@@ -17,61 +20,110 @@ function App() {
   const [error, setError] = useState(''), [now, setNow] = useState(Date.now());
 
   const [fx, setFx] = useState([]), [chat, setChat] = useState([]), [pick, setPick] = useState([]);
+  const [sent, setSent] = useState({}), [myVote, setVote] = useState(null), [myJudge, setJudge] = useState({});
+  const [online, setOnline] = useState(false), [book, setBook] = useState(false);
 
   useEffect(() => {
-    socket.on('game:fx', e => setFx(l => [...l, { ...e, at: performance.now(), key: Math.random() }]));
+    socket.on('game:fx', e => setFx(l => {
+      const mine = f => f.local && f.from === e.from && f.kind === e.kind;
+      // server xác nhận hành động đã chạy sẵn: chỉ bổ sung kết quả, không chạy lại
+      if (l.some(f => mine(f) && f.to === e.to)) return l.map(f => mine(f) && f.to === e.to ? { ...f, ...e, local: false } : f);
+      return [...l.filter(f => !mine(f)), { ...e, at: performance.now(), key: Math.random() }];
+    }));
+    socket.on('disconnect', () => setOnline(false));
     socket.on('chat', m => setChat(l => [...l.slice(-40), m]));
     let joined = null;
     socket.on('room:state', s => { joined = s.code; setRoom({ ...s, deadline: Date.now() + s.msLeft }); if (s.phase === 'lobby') setMe(null); });
     socket.on('game:me', setMe);
-    socket.on('connect', () => { setError(''); if (joined) socket.emit('room:join', joined, r => r.error && setError(r.error)); });
+    socket.on('connect', () => { setOnline(true); setError(''); if (joined) socket.emit('room:join', joined, r => r.error && setError(r.error)); });
     // socket.active = đang tự thử lại (vd. Render đang khởi động); false = server từ chối
     socket.on('connect_error', err => setError(socket.active ? 'Đang kết nối máy chủ, có thể mất khoảng 1 phút…' : err.message));
     const t = setInterval(() => setNow(Date.now()), 500), off = watchUser(setUser);
-    return () => { socket.removeAllListeners(); clearInterval(t); off(); };
+    socket.connect();
+    return () => { socket.removeAllListeners(); socket.disconnect(); clearInterval(t); off(); };
   }, []);
 
   const go = (event, ...args) => {
     profile.name = user?.displayName || name.trim();
     if (!profile.name) return setError('Hãy nhập tên hoặc đăng nhập Google.');
     setError('');
-    if (!socket.connected) socket.connect();
+    if (socket.connected && !!user !== !!profile.google) socket.disconnect();
+    socket.connect();
+    socket.emit('profile', profile.name);
     socket.emit(event, ...args, r => { setError(r.error || ''); if (r.id) setMyId(r.id); });
   };
-  const night = room?.phase === 'night';
+  const night = room?.phase === 'night', stage = room?.phase;
   useEffect(() => {
-    setPick([]);
+    setMode(stage === 'night' ? 'night' : !stage || stage === 'lobby' || stage === 'ended' ? 'lobby' : 'day');
+    if (stage === 'night') play('wolfHowl');
+    if (stage === 'day') play('roosterCrow');
+    if (stage === 'verdict' && room.lynched?.length) play('gavel');
+    if (stage === 'ended') play(['soi', 'soi_don'].includes(room.winner) ? 'wolfWin' : 'fanfare');
+    if (stage !== 'vote') return;
+    let stop;
+    const t = setTimeout(() => stop = drumRoll(Math.min(5, (room.deadline - Date.now()) / 1000)), Math.max(0, room.deadline - Date.now() - 5000));
+    return () => { clearTimeout(t); stop?.(); };
+  }, [stage]);
+  useEffect(() => {
+    setPick([]); setSent({}); setVote(null); setJudge({});
     // giữ dấu soi của Tiên Tri, xóa hiệu ứng đêm cũ
     if (!night) setFx(l => l.filter(e => e.kind === 'seer' || e.kind === 'shoot'));
     if (room?.phase === 'lobby') { setFx([]); setChat([]); }
   }, [room?.phase, room?.step]);
 
+  const KIND = { soi: 'wolf', bao_ve: 'guard', tien_tri: 'seer', phap_su_soi: 'seer', ba_dong: 'seer', tham_tu: 'pi', phap_su_cam: 'mute', thoi_sao: 'charm', nhan_ban: 'charm', giao_chu: 'cult', cupid: 'cupid' };
+  // chạy hiệu ứng và khóa nút ngay, gửi server song song
+  function act(a) {
+    const to = a.targets?.[0] ?? a.target ?? me.id;
+    const kind = a.type === 'skip' ? null : a.type === 'ring' ? 'bell' : a.type || (room.phase === 'hunter' ? 'shoot' : KIND[room.step]);
+    if (kind) setFx(l => [...l, { kind, from: me.id, to, to2: a.target2, local: true, at: performance.now(), key: Math.random() }]);
+    setSent(s => ({ ...s, [a.type === 'save' || a.type === 'poison' ? a.type : 'done']: true }));
+    setPick([]);
+    socket.emit('game:act', a);
+  }
   function choose(id) {
-    if (!id || !me) return;
-    if (room.phase === 'vote') return socket.emit('game:vote', id);
-    if (!me.turn) return;
-    if (room.phase === 'night' && me.role === 'phu_thuy') return socket.emit('game:act', { type: 'poison', target: id });
-    const need = room.phase !== 'night' ? 1 : room.step === 'soi' ? me.bites : ['cupid', 'thoi_sao'].includes(me.role) ? 2 : 1;
+    const t = room?.players.find(p => p.id === id), mine = room?.players.find(p => p.id === me?.id);
+    if (!t || !me) return;
+    if (room.phase === 'vote') {
+      if (!mine.alive || !t.alive || (id === me.id && me.role === 'ngo')) return;
+      play('click'); setVote(id); return socket.emit('game:vote', id);
+    }
+    if (!me.turn || sent.done) return;
+    const night = room.phase === 'night';
+    if (night && me.role === 'ba_dong' ? t.alive : !t.alive) return;
+    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
+    if (night && me.role === 'phu_thuy') return !me.used.poison && !sent.poison && act({ type: 'poison', target: id });
+    play('click');
+    const need = !night ? 1 : room.step === 'soi' ? me.bites : ['cupid', 'thoi_sao'].includes(me.role) ? 2 : 1;
     const next = [...new Set([...pick, id])];
     if (next.length < need) return setPick(next);
-    socket.emit('game:act', room.step === 'soi' && room.phase === 'night' ? { targets: next } : { target: next[0], target2: next[1] });
-    setPick([]);
+    act(night && room.step === 'soi' ? { targets: next } : { target: next[0], target2: next[1] });
   }
+  function judge(target, live) {
+    play('click');
+    setJudge(j => ({ ...j, [target]: live }));
+    socket.emit('game:judge', { target, live });
+  }
+  // lá phiếu của mình hiện ngay, trước khi server trả về
+  const view = room && me ? { ...room, votes: myVote ? { ...room.votes, [me.id]: myVote } : room.votes,
+    judged: Object.fromEntries((room.accused || []).map(id => [id, { ...room.judged?.[id], ...(id in myJudge && { [me.id]: myJudge[id] }) }])) } : room;
 
   return <>
-    <Village players={room?.players ?? demo} night={night} me={me} room={room} fx={fx} onPick={choose} />
-    <aside>
-      {!room && <>
-        <h1>Ma Sói Online 3D</h1>
+    <Village players={room?.players ?? demo} night={night} me={me} room={view} fx={fx} onPick={choose} />
+    <nav><SoundControl /><button onClick={() => setBook(true)}>Luật chơi & Chức năng</button><span className={online ? 'dot ok' : 'dot'} role="status" title={online ? 'Đã kết nối' : 'Đang kết nối'} aria-label={online ? 'Đã kết nối' : 'Đang kết nối'} /></nav>
+    {book && <Handbook onClose={() => setBook(false)} />}
+    <aside className={!room || room.phase === 'lobby' ? 'full' : 'hud'}>
+      {!room && <div className="home card">
+        <div className="logo">🌕🐺</div><h1>Ma Sói Online 3D</h1>
         {user ? <p>Xin chào {user.displayName}</p> : <>
-          {auth && <button onClick={() => loginGoogle().catch(() => setError('Đăng nhập Google chưa thành công.'))}>Đăng nhập bằng Google</button>}
+          {auth && <button className="google" onClick={() => loginGoogle().catch(() => setError('Đăng nhập Google chưa thành công.'))}><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Đăng nhập với Google</button>}
           <input placeholder="Tên chơi khách" maxLength={18} value={name} onChange={e => setName(e.target.value)} /></>}
-        <button className="go" onClick={() => go('room:create')}>Tạo phòng</button>
+        <button className="go" onClick={() => go('room:create')}>Tạo phòng mới</button>
         <input placeholder="Mã phòng 6 ký tự" maxLength={6} value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
         <button disabled={code.length !== 6} onClick={() => go('room:join', code)}>Vào phòng</button>
-      </>}
+      </div>}
       {room?.phase === 'lobby' && <Lobby room={room} isHost={room.hostId === myId} onError={setError} />}
-      {room && room.phase !== 'lobby' && <Hud room={room} me={me} now={now} pick={pick} chat={chat} choose={choose} onError={setError} />}
+      {room && room.phase !== 'lobby' && <Hud room={view} me={me} now={now} pick={pick} chat={chat} choose={choose} sent={sent} act={act} judge={judge} myVote={myVote} onError={setError} />}
       {error && <p role="alert">{error}</p>}
     </aside>
   </>;

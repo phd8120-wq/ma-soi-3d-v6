@@ -69,6 +69,7 @@ io.on('connection', s => {
     if (p.role) room.game.sendPrivate(p);
   }
 
+  s.on('profile', n => { if (u.id.startsWith('g_')) u.name = String(n || '').trim().slice(0, 18) || u.name; });
   s.on('room:create', ack => {
     if (typeof ack !== 'function') return;
     leave();

@@ -1,26 +1,32 @@
+import { useState } from 'react';
 import { ROLES, fillVillagers, balance } from '../../shared/roles.js';
+import { GUIDE, TEAMS } from './guide.js';
 import { socket } from './socket.js';
 export default function Lobby({ room, isHost, onError }) {
+  const [copied, setCopied] = useState(false);
   const { config, players } = room, cfg = fillVillagers(config.roles, players.length), score = balance(cfg);
   const send = (part, k, v) => socket.emit('room:config', { ...config, [part]: { ...config[part], [k]: v } });
-  return <>
-    <h2>Phòng {room.code}</h2>
-    <button onClick={() => navigator.clipboard.writeText(`${location.origin}?room=${room.code}`)}>Sao chép link mời</button>
-    <h3>Người chơi ({players.length}/30)</h3>
-    <ul className="chips">{players.map(p => <li key={p.id}>{p.photo && <img src={p.photo} alt="" />}{p.name}{p.id === room.hostId && ' 👑'}</li>)}</ul>
-    <h3>Bộ bài</h3>
-    <p className="score">Cân bằng {score > 0 ? '+' : ''}{score}: {score > 2 ? 'nghiêng về Dân' : score < -2 ? 'nghiêng về Sói' : 'khá cân'}</p>
-    {[['dan', 'Phe Dân'], ['soi', 'Phe Sói'], ['rieng', 'Phe thứ ba']].map(([team, title]) => <section key={team}><h4>{title}</h4>{Object.entries(ROLES).filter(([, r]) => r.team === team).map(([k, r]) => { const v = cfg[k] || 0; return <div className="row" key={k}>
-      <span>{r.name}</span>
-      {k !== 'dan_lang' && isHost && <button aria-label={`Bớt ${r.name}`} onClick={() => send('roles', k, v - 1)}>−</button>}
-      <b>{v}</b>
-      {k !== 'dan_lang' && isHost && <button aria-label={`Thêm ${r.name}`} onClick={() => send('roles', k, v + 1)}>+</button>}
-    </div>; })}</section>)}
-    <label className="row"><span>Hiện vai khi chết</span><input type="checkbox" checked={config.reveal} disabled={!isHost} onChange={e => socket.emit('room:config', { ...config, reveal: e.target.checked })} /></label>
-    <h3>Thời gian (giây)</h3>
-    {[['night', 'Ban đêm'], ['discuss', 'Thảo luận'], ['vote', 'Bỏ phiếu']].map(([k, label]) => <label className="row" key={k}>
-      <span>{label}</span><input type="number" key={config.times[k]} defaultValue={config.times[k]} disabled={!isHost} onBlur={e => send('times', k, e.target.value)} />
-    </label>)}
-    {isHost ? <button className="go" onClick={() => socket.emit('game:start', r => onError(r.error || ''))}>Bắt đầu ván</button> : <p>Chờ chủ phòng bắt đầu.</p>}
-  </>;
+  return <div className="cols">
+    <section className="card">
+      <h2>Phòng <span className="code">{room.code}</span></h2>
+      <button className="go" onClick={() => navigator.clipboard.writeText(`${location.origin}?room=${room.code}`).then(() => setCopied(true))}>{copied ? 'Đã chép link' : 'Sao chép link mời'}</button>
+      <h3>Người chơi {players.length}/30</h3>
+      {players.map(p => <div className="row" key={p.id}>{p.photo ? <img className="ava" src={p.photo} alt="" referrerPolicy="no-referrer" /> : <i className="ava">{p.name[0]}</i>}<span>{p.name}</span>{p.id === room.hostId && <em>Chủ phòng</em>}</div>)}
+      {isHost ? <button className="go" onClick={() => socket.emit('game:start', r => onError(r.error || ''))}>Bắt đầu ván</button> : <p>Chờ chủ phòng bắt đầu.</p>}
+    </section>
+    <section className="card">
+      <h2>Bộ bài Ultimate Deluxe</h2>
+      <p>Cân bằng {score > 0 && '+'}{score}: {score > 2 ? 'nghiêng về Dân' : score < -2 ? 'nghiêng về Sói' : 'khá cân'}</p>
+      <div className="bar"><i style={{ left: `${50 - Math.max(-20, Math.min(20, score)) * 2.4}%` }} /></div>
+      <div className="row"><span>Dân</span>Sói</div>
+      {Object.entries(TEAMS).map(([team, title]) => <div key={team}><h3>Phe {title}</h3><div className="grid">{Object.entries(ROLES).filter(([, r]) => r.team === team).map(([k, r]) => { const v = cfg[k] || 0; return <div className={`role ${team} ${v ? 'on' : ''}`} key={k}>
+        <b className="icon">{GUIDE[k][0]}</b><span>{r.name}</span><small>{r.pt > 0 && '+'}{r.pt} điểm</small>
+        <div className="step">{k !== 'dan_lang' && isHost && <button aria-label={`Bớt ${r.name}`} disabled={!v} onClick={() => send('roles', k, v - 1)}>−</button>}<b>{v}</b>{k !== 'dan_lang' && isHost && <button aria-label={`Thêm ${r.name}`} disabled={v >= r.max} onClick={() => send('roles', k, v + 1)}>+</button>}</div>
+      </div>; })}</div></div>)}
+      <h3>Thời gian (giây)</h3>
+      {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180]].map(([k, label, min, max]) => { const save = e => +e.target.value !== config.times[k] && send('times', k, e.target.value); return <label className="row" key={k}>
+        <span>{label}</span><input type="range" min={min} max={max} step="5" key={config.times[k]} defaultValue={config.times[k]} disabled={!isHost} onInput={e => e.target.nextSibling.value = e.target.value} onPointerUp={save} onKeyUp={save} /><output>{config.times[k]}</output></label>; })}
+      <label className="row"><span>Hiện vai khi chết</span><input type="checkbox" checked={config.reveal} disabled={!isHost} onChange={e => socket.emit('room:config', { ...config, reveal: e.target.checked })} /></label>
+    </section>
+  </div>;
 }
