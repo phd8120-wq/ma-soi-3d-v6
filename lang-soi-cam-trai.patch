@@ -1,0 +1,1052 @@
+diff --git a/client/src/AmazonEnvironment.jsx b/client/src/AmazonEnvironment.jsx
+new file mode 100644
+index 0000000..f2eb873
+--- /dev/null
++++ b/client/src/AmazonEnvironment.jsx
+@@ -0,0 +1,319 @@
++// Rừng Amazon quanh bãi cắm trại: cây, gió, bầu trời, mây, chim. Thay thế <Scenery mode R />.
++// Thực vật dùng InstancedMesh; gió tính trên GPU, useFrame chỉ cập nhật thời gian.
++import { useLayoutEffect, useMemo, useRef } from 'react';
++import { useFrame, useThree } from '@react-three/fiber';
++import { Stars } from '@react-three/drei';
++import * as THREE from 'three';
++import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
++
++const TAU = Math.PI * 2, { lerp, damp, smoothstep } = THREE.MathUtils;
++const obj = new THREE.Object3D(), tint = new THREE.Color();
++const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
++const pick = (r, list) => list[Math.floor(r() * list.length)];
++
++/* ============ gió (shader) ============ */
++// uCam: hướng camera trên mặt đất. Cây ở phía camera được ép thấp xuống để không che sân.
++const shared = { uTime: { value: 0 }, uCam: { value: new THREE.Vector2(0, 1) }, uEdge: { value: 11 } };
++const WIND = /* glsl */`
++  vec4 wp = vec4(transformed, 1.0);
++  vec3 root = vec3(0.0);
++  #ifdef USE_INSTANCING
++    wp = instanceMatrix * wp; root = instanceMatrix[3].xyz;
++  #endif
++  float lift = uLocal > 0.5 ? abs(wp.y - root.y) : max(wp.y, 0.0);
++  float ph = root.x * 0.21 + root.z * 0.17;
++  float gust = 0.6 + 0.4 * sin(uTime * 0.45 + root.x * 0.08);
++  float sway = (sin(uTime * 1.5 - ph) + 0.4 * sin(uTime * 3.1 - ph * 1.9)) * gust * uAmp * lift;
++  wp.x += sway; wp.z += sway * 0.45;
++  wp.xyz += uFlutter * sin(uTime * 4.0 + wp.x * 5.0 + wp.z * 3.0 + wp.y * 4.0);
++  float far = length(root.xz);
++  if (uCut > 0.0 && far > uEdge) wp.y *= 1.0 - uCut * smoothstep(0.45, 0.9, dot(root.xz / far, uCam));
++  vec4 mvPosition = modelViewMatrix * wp;
++  gl_Position = projectionMatrix * mvPosition;
++`;
++// màu từng cây nằm ở instanceColor nên vật liệu để trắng
++function plant({ amp = 0.02, local = 0, flutter = 0, cut = 0.8, side = THREE.FrontSide, roughness = 0.6 } = {}) {
++  const m = new THREE.MeshStandardMaterial({ color: '#fff', roughness, side, toneMapped: false });
++  m.onBeforeCompile = sh => {
++    Object.assign(sh.uniforms, shared, { uAmp: { value: amp }, uLocal: { value: local }, uFlutter: { value: flutter }, uCut: { value: cut } });
++    sh.vertexShader = 'uniform float uTime, uEdge, uAmp, uLocal, uFlutter, uCut; uniform vec2 uCam;\n' + sh.vertexShader.replace('#include <project_vertex>', WIND);
++  };
++  return m;
++}
++const MAT = {
++  trunk: plant({ amp: 0.012, roughness: 0.85 }), leaf: plant({ amp: 0.022, flutter: 0.012 }), frond: plant({ amp: 0.03, flutter: 0.015, side: THREE.DoubleSide }),
++  fern: plant({ amp: 0.14, local: 1, cut: 0.5, side: THREE.DoubleSide }), grass: plant({ amp: 0.25, local: 1, cut: 0.3 }), vine: plant({ amp: 0.11, local: 1 })
++};
++
++/* ============ hình khối bo tròn ============ */
++// tán lá: cầu phồng nhiều múi
++function puff() {
++  const g = new THREE.SphereGeometry(1, 18, 13), p = g.attributes.position, v = new THREE.Vector3();
++  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.multiplyScalar(1 + 0.11 * Math.sin(v.x * 6) * Math.sin(v.y * 6 + 1) * Math.sin(v.z * 6 + 2)); p.setXYZ(i, v.x, v.y, v.z); }
++  g.computeVertexNormals(); return g;
++}
++// một phiến lá cong, mọc từ gốc ra phía +x
++function blade(len, width, arch) {
++  const g = new THREE.PlaneGeometry(1, 1, 10, 2), p = g.attributes.position;
++  for (let i = 0; i < p.count; i++) {
++    const u = p.getX(i) + 0.5, v = p.getY(i), w = width * Math.sin(Math.PI * (0.08 + u * 0.92)) * (1 - 0.12 * Math.abs(Math.sin(u * 22)));
++    p.setXYZ(i, u * len, Math.sin(u * Math.PI * 0.82) * arch - v * v * w * 0.8, v * w);
++  }
++  g.computeVertexNormals(); return g;
++}
++const rosette = (n, len, width, arch) => mergeGeometries(Array.from({ length: n }, (_, i) => blade(len * (0.82 + (i % 3) * 0.13), width, arch * (0.75 + (i % 2) * 0.4)).rotateY(i / n * TAU)));
++function vine() {
++  const stem = new THREE.CylinderGeometry(0.025, 0.035, 1, 5, 6).translate(0, -0.5, 0);
++  const leaves = Array.from({ length: 9 }, (_, i) => new THREE.SphereGeometry(0.11 - i * 0.004, 8, 6).scale(1.2, 0.35, 0.8).rotateZ(i % 2 ? 0.5 : -0.5).translate(i % 2 ? 0.1 : -0.1, -0.08 - i * 0.11, 0));
++  return mergeGeometries([stem, ...leaves]);
++}
++const tuft = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => new THREE.ConeGeometry(0.075, 0.5 - (i % 3) * 0.1, 5).translate(0, 0.23 - (i % 3) * 0.05, 0).rotateZ((i - 2) * 0.28).rotateY(i * 1.3)));
++const GEO = {
++  puff: puff(), vine: vine(), tuft: tuft(), fern: rosette(8, 1.15, 0.42, 0.65), crown: rosette(9, 2.3, 0.7, 0.75),
++  trunk: new THREE.LatheGeometry([[0.001, 0], [1.7, 0], [1.15, 0.09], [0.9, 0.3], [0.75, 0.7], [0.68, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 10),
++  palm: new THREE.LatheGeometry(Array.from({ length: 17 }, (_, i) => new THREE.Vector2((1 - i / 16 * 0.4) * (i % 2 ? 1.12 : 0.88), i / 16)), 9),
++  dot: new THREE.SphereGeometry(1, 10, 8)
++};
++
++/* ============ bố cục khu rừng ============ */
++function forest(R) {
++  const r = rng(7), out = { trunk: [], palm: [], leaf: [], crown: [], fern: [], grass: [], vine: [], flower: [] };
++  const add = (k, p, s, c, rot = [0, r() * TAU, 0]) => out[k].push({ p, s: typeof s === 'number' ? [s, s, s] : s, c, rot });
++  const around = (n, r0, r1, fn) => { for (let i = 0; i < n; i++) { const a = (i + r() * 0.8) / n * TAU, d = lerp(r0, r1, r()); fn(Math.sin(a) * d, Math.cos(a) * d, a, d); } };
++  const count = (radius, gap) => Math.round(radius * TAU / gap);
++  const LOW = ['#12964a', '#179e58', '#0f8a54'], MID = ['#2fbf4f', '#27b35d', '#45c742'], TOP = ['#86dc3c', '#a4e54a', '#5fd65a'], BARK = ['#9b6238', '#8a5530', '#a8703f'];
++  // cây tán rộng nhiều tầng
++  const tree = (x, z, h, w, vines) => {
++    add('trunk', [x, 0, z], [0.3 * w, h, 0.3 * w], pick(r, BARK));
++    add('leaf', [x, h, z], [1.75 * w, 0.95 * w, 1.75 * w], pick(r, LOW));
++    for (let i = 0; i < 2; i++) { const a = r() * TAU; add('leaf', [x + Math.sin(a) * 1.15 * w, h - 0.15 + r() * 0.4, z + Math.cos(a) * 1.15 * w], [w, 0.68 * w, w], pick(r, LOW)); }
++    add('leaf', [x + (r() - 0.5) * w, h + 0.72 * w, z + (r() - 0.5) * w], [1.3 * w, 0.82 * w, 1.3 * w], pick(r, MID));
++    add('leaf', [x + (r() - 0.5) * w, h + 1.35 * w, z + (r() - 0.5) * w], [0.82 * w, 0.62 * w, 0.82 * w], pick(r, TOP));
++    if (vines) { const a = Math.atan2(-x, -z); for (let i = -1; i <= 1; i += 2) { const b = a + i * (0.35 + r() * 0.4); add('vine', [x + Math.sin(b) * 1.55 * w, h - 0.25, z + Math.cos(b) * 1.55 * w], [1, 1 + r() * 1.1, 1], pick(r, ['#2e9e3f', '#4bb53a'])); } }
++  };
++  around(count(R + 4.6, 3.5), R + 4.1, R + 5.2, (x, z) => tree(x, z, 2.5 + r() * 0.9, 0.85 + r() * 0.3, r() < 0.65));
++  around(count(R + 10, 4.2), R + 8.5, R + 11.5, (x, z) => tree(x, z, 3.6 + r() * 1.8, 1.15 + r() * 0.45, false));
++  // tường rừng phía xa
++  around(count(R + 16, 3.6), R + 14.5, R + 18, (x, z) => { const s = 2.6 + r() * 1.7; add('leaf', [x, s * 0.55, z], [s, s * (0.8 + r() * 0.7), s], pick(r, ['#0b6e45', '#0d7a4a', '#12855a'])); });
++  // cây cọ xen giữa hai vòng cây
++  around(Math.round(R * 1.1), R + 6.2, R + 7.8, (x, z) => { const h = 3.4 + r() * 1.6; add('palm', [x, 0, z], [0.2, h, 0.2], '#b5804a'); add('crown', [x, h, z], 0.8 + r() * 0.3, pick(r, ['#3ecb52', '#6fd83f'])); });
++  // bụi rậm
++  around(count(R + 3.4, 1.5), R + 2.8, R + 7.5, (x, z) => { const s = 0.4 + r() * 0.4; for (let i = 0; i < 3; i++) add('leaf', [x + (i - 1) * s * 0.85, s * (i === 1 ? 0.7 : 0.45), z + (r() - 0.5) * s], s * (i === 1 ? 1 : 0.72), pick(r, i === 1 ? MID : LOW)); });
++  // dương xỉ, hoa, cỏ
++  around(Math.round(R * 8), R + 2.3, R + 7, (x, z) => add('fern', [x, 0.02, z], 0.6 + r() * 0.65, pick(r, ['#22b455', '#4cd04a', '#139c58'])));
++  around(Math.round(R * 9), R + 2, R + 6, (x, z) => add('flower', [x, 0.16 + r() * 0.18, z], [0.12, 0.08, 0.12], pick(r, ['#ff4f9a', '#ffcf2e', '#ff6b35', '#b56bff', '#ffffff'])));
++  around(Math.round(R * 55), R + 1.9, R + 10, (x, z) => add('grass', [x, 0, z], 0.65 + r() * 0.75, pick(r, ['#5fd14a', '#7fe04c', '#35b84a'])));
++  return out;
++}
++
++function Inst({ items, geo, mat }) {
++  const ref = useRef();
++  useLayoutEffect(() => {
++    const m = ref.current;
++    items.forEach(({ p, s, c, rot }, i) => { obj.position.set(...p); obj.scale.set(...s); obj.rotation.set(...rot); obj.updateMatrix(); m.setMatrixAt(i, obj.matrix); m.setColorAt(i, tint.set(c)); });
++    m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; m.computeBoundingSphere();
++  }, [items]);
++  return <instancedMesh key={items.length} ref={ref} args={[geo, mat, items.length]} />;
++}
++
++function Jungle({ R }) {
++  const f = useMemo(() => forest(R), [R]);
++  useFrame(({ clock, camera }) => {
++    shared.uTime.value = clock.elapsedTime; shared.uEdge.value = R + 1.9;
++    const d = Math.hypot(camera.position.x, camera.position.z);
++    if (d > 0.5) shared.uCam.value.set(camera.position.x / d, camera.position.z / d);
++  });
++  return <>
++    <mesh rotation-x={-Math.PI / 2} position-y={-0.08}><circleGeometry args={[R + 60, 64]} /><meshStandardMaterial color="#35a845" roughness={0.9} /></mesh>
++    <Inst items={f.trunk} geo={GEO.trunk} mat={MAT.trunk} />
++    <Inst items={f.palm} geo={GEO.palm} mat={MAT.trunk} />
++    <Inst items={f.leaf} geo={GEO.puff} mat={MAT.leaf} />
++    <Inst items={f.crown} geo={GEO.crown} mat={MAT.frond} />
++    <Inst items={f.fern} geo={GEO.fern} mat={MAT.fern} />
++    <Inst items={f.vine} geo={GEO.vine} mat={MAT.vine} />
++    <Inst items={f.grass} geo={GEO.tuft} mat={MAT.grass} />
++    <Inst items={f.flower} geo={GEO.dot} mat={MAT.grass} />
++  </>;
++}
++
++/* ============ vệt gió và lá bay ============ */
++const STREAK = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-4, 0, 0], [-2, 0.25, 0.2], [0, 0.05, 0], [1.3, 0.3, -0.1], [1.2, 0.95, -0.15], [0.5, 0.7, -0.1], [1.2, 0.25, 0], [2.6, 0.3, 0.15], [4.2, 0.65, 0]].map(p => new THREE.Vector3(...p))), 120, 0.035, 5);
++function Streak({ i, R }) {
++  const mesh = useRef();
++  const uniforms = useMemo(() => ({ uHead: { value: 0 }, uFade: { value: 0 } }), []);
++  useFrame(({ clock }) => {
++    const period = 6.5 + i * 1.7, t = clock.elapsedTime + i * 3.1, turn = Math.floor(t / period), k = (t % period) / 2.2; // lướt 2,2 giây rồi nghỉ
++    mesh.current.visible = k < 1;
++    if (k >= 1) return;
++    const r = rng(turn * 31 + i * 101 + 5); r(); r();
++    mesh.current.position.set((r() - 0.5) * R + k * 3, 1.6 + r() * 2.8, (r() - 0.5) * R * 1.5);
++    uniforms.uHead.value = k * 1.5; uniforms.uFade.value = Math.sin(k * Math.PI) * 0.55;
++  });
++  return <mesh ref={mesh} geometry={STREAK} visible={false} renderOrder={7}>
++    <shaderMaterial transparent depthWrite={false} uniforms={uniforms}
++      vertexShader="varying float vU; void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }"
++      fragmentShader="uniform float uHead, uFade; varying float vU; void main() { float a = smoothstep(uHead - 0.5, uHead, vU) * step(vU, uHead) * uFade; gl_FragColor = vec4(1.0, 1.0, 1.0, a); }" />
++  </mesh>;
++}
++const LEAF = new THREE.SphereGeometry(1, 10, 6).scale(0.17, 0.02, 0.09);
++function Leaves({ R, n = 36 }) {
++  const ref = useRef(), seeds = useMemo(() => { const r = rng(23); return Array.from({ length: n }, () => [r(), r(), r(), r()]); }, [n]);
++  useLayoutEffect(() => { seeds.forEach((s, i) => ref.current.setColorAt(i, tint.set(['#7ed957', '#ffd23f', '#ff9f45', '#3fbf5a'][i % 4]))); ref.current.instanceColor.needsUpdate = true; }, [seeds]);
++  useFrame(({ clock }) => {
++    const t = clock.elapsedTime, span = (R + 7) * 2;
++    seeds.forEach(([a, b, c, d], i) => {
++      const k = (a + t * (0.05 + b * 0.07)) % 1;
++      obj.position.set(k * span - span / 2, 0.5 + c * 3.4 + Math.sin(t * 2 + d * 9) * 0.5, (d - 0.5) * span * 0.8 + Math.sin(t * 0.8 + a * 7) * 1.2);
++      obj.rotation.set(t * (2 + b * 3) + d * 6, t * (1 + c * 2), Math.sin(t * 3 + a * 9));
++      obj.scale.setScalar(Math.min(1, Math.sin(k * Math.PI) * 4) * (0.7 + c * 0.6)); obj.updateMatrix(); ref.current.setMatrixAt(i, obj.matrix);
++    });
++    ref.current.instanceMatrix.needsUpdate = true;
++  });
++  return <instancedMesh ref={ref} args={[LEAF, undefined, n]} frustumCulled={false}><meshStandardMaterial roughness={0.6} toneMapped={false} /></instancedMesh>;
++}
++
++/* ============ trời, ánh sáng, mặt trăng / mặt trời ============ */
++const SKY = { night: '#101d52', omen: '#5c020a', dusk: '#ff9a6b', day: '#7fd4ff', calm: '#7fd4ff', dawn: '#ffc6a8' };
++function Sky({ mode, R }) {
++  const scene = useThree(s => s.scene), sun = useRef(), amb = useRef(), back = useRef(), since = useRef({ mode, t: -99 }), col = useMemo(() => new THREE.Color(), []);
++  useFrame(({ clock, camera }, dt) => {
++    if (since.current.mode !== mode) since.current = { mode, t: clock.elapsedTime };
++    const dawn = mode === 'day' && clock.elapsedTime - since.current.t < 6, night = mode === 'night', fast = mode === 'omen' || mode === 'calm';
++    const k = 1 - Math.exp(-dt * (fast ? 6 : 1.2));
++    col.set(SKY[dawn ? 'dawn' : mode]);
++    (scene.background ??= col.clone()).lerp(col, k);
++    if (scene.fog) { // sương chỉ phủ rìa rừng, co giãn theo khoảng cách camera
++      const d = camera.position.length();
++      scene.fog.color.copy(scene.background);
++      scene.fog.near = d + R * 0.6; scene.fog.far = d + R * 1.6 + (night ? 24 : 34);
++    }
++    // ban ngày nắng vàng ấm, ban đêm ánh trăng xanh bạc
++    sun.current.color.lerp(col.set(night ? '#b4ccff' : mode === 'dusk' || dawn ? '#ffb070' : mode === 'omen' ? '#ff6a5a' : '#ffe7b0'), k);
++    sun.current.intensity = damp(sun.current.intensity, night ? 0.75 : mode === 'omen' ? 0.8 : 1.8, 1.2, dt);
++    amb.current.color.lerp(col.set(night ? '#8ea6ff' : '#e3f0ff'), k);
++    amb.current.groundColor.lerp(col.set(night ? '#27453a' : '#4f8a3a'), k);
++    amb.current.intensity = damp(amb.current.intensity, night ? 0.42 : mode === 'omen' ? 0.6 : 1.1, 1.2, dt);
++    back.current.intensity = damp(back.current.intensity, night ? 0.3 : 0.8, 1.2, dt);
++  });
++  return <>
++    <fog attach="fog" args={['#7fd4ff', 45, 115]} />
++    <hemisphereLight ref={amb} args={['#e3f0ff', '#4f8a3a', 1.1]} />
++    <directionalLight key={R} ref={sun} position={[18, 36, 14]} intensity={1.8} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.04}>
++      <orthographicCamera attach="shadow-camera" args={[-R - 7, R + 7, R + 7, -R - 7, 1, 90]} />
++    </directionalLight>
++    <directionalLight ref={back} position={[-8, 8, -14]} color="#a5b4ff" intensity={0.8} />
++  </>;
++}
++function halo() {
++  const c = document.createElement('canvas'); c.width = c.height = 128;
++  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 14, 64, 64, 64);
++  g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.35, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
++  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
++  return new THREE.CanvasTexture(c);
++}
++// Camera nhìn xuống nên không thấy đường chân trời: ghim trăng/mặt trời ở mép trên màn hình.
++function Celestial({ mode }) {
++  const root = useRef(), glow = useRef(), rays = useRef(), ball = useRef(), at = useMemo(() => new THREE.Vector3(), []);
++  const tex = useMemo(halo, []);
++  useLayoutEffect(() => () => tex.dispose(), [tex]);
++  const moon = mode === 'night' || mode === 'omen';
++  const color = mode === 'omen' ? '#ff5a4a' : mode === 'night' ? '#fff6cf' : mode === 'dusk' ? '#ffab3d' : '#ffe13d';
++  useFrame(({ camera, clock }) => {
++    at.set(0.3, 0.8, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(20).add(camera.position);
++    root.current.position.copy(at); root.current.quaternion.copy(camera.quaternion);
++    root.current.scale.setScalar(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 20 * 0.09); // luôn cao ~9% màn hình
++    const t = clock.elapsedTime;
++    glow.current.scale.setScalar(4.4 + Math.sin(t * 1.4) * 0.25);
++    rays.current.rotation.z = t * 0.25;
++  });
++  const flat = { depthTest: false, depthWrite: false, toneMapped: false, fog: false, transparent: true };
++  return <group ref={root}>
++    <sprite ref={glow} renderOrder={10}><spriteMaterial map={tex} color={color} opacity={0.75} {...flat} /></sprite>
++    <group ref={rays} visible={!moon}>{Array.from({ length: 10 }, (_, i) => { const a = i / 10 * TAU; return <mesh key={i} position={[Math.cos(a) * 1.55, Math.sin(a) * 1.55, 0]} rotation-z={a - Math.PI / 2} renderOrder={11}><capsuleGeometry args={[0.13, 0.4, 4, 8]} /><meshBasicMaterial color={color} {...flat} /></mesh>; })}</group>
++    <mesh ref={ball} renderOrder={12}><circleGeometry args={[1, 40]} /><meshBasicMaterial color={color} {...flat} /></mesh>
++    {moon && [[-0.35, 0.3, 0.22], [0.4, -0.1, 0.16], [-0.1, -0.45, 0.13], [0.2, 0.5, 0.09]].map(([x, y, s]) => <mesh key={x} position={[x, y, 0]} renderOrder={13}><circleGeometry args={[s, 20]} /><meshBasicMaterial color={mode === 'omen' ? '#c4362e' : '#e8d79a'} {...flat} /></mesh>)}
++  </group>;
++}
++
++/* ============ mây bông ============ */
++const CLOUD = [[0, 0, 0, 1.15], [1.15, -0.2, 0.1, 0.85], [-1.15, -0.25, 0, 0.8], [0.45, 0.45, -0.2, 0.85], [-0.5, 0.3, 0.2, 0.75], [1.95, -0.4, 0, 0.5]];
++const CLOUD_COLOR = { night: '#6d7fc4', omen: '#5a1416', dusk: '#ffd0b4', day: '#ffffff', calm: '#ffffff' };
++function Clouds({ R, mode, n = 9 }) {
++  const ref = useRef(), mat = useRef(), c = useMemo(() => new THREE.Color(), []);
++  useFrame(({ clock, camera }) => {
++    const t = clock.elapsedTime, camA = Math.atan2(camera.position.x, camera.position.z);
++    mat.current.color.lerp(c.set(CLOUD_COLOR[mode]), 0.04); mat.current.emissive.copy(mat.current.color);
++    for (let i = 0; i < n; i++) {
++      const a = i / n * TAU + t * 0.018, d = R + 7 + (i % 3) * 2.2, y = 6.2 + (i % 4) * 0.55 + Math.sin(t * 0.5 + i) * 0.2;
++      const hide = 1 - smoothstep(Math.cos(a - camA), 0.15, 0.7), size = (0.7 + (i % 3) * 0.18) * hide; // ẩn mây chắn trước ống kính
++      CLOUD.forEach(([px, py, pz, s], j) => {
++        obj.position.set(Math.sin(a) * d + Math.cos(a) * px * size, y + py * size, Math.cos(a) * d - Math.sin(a) * px * size + pz);
++        obj.rotation.set(0, a, 0); obj.scale.set(s * size, s * size * 0.78, s * size * 0.85); obj.updateMatrix(); ref.current.setMatrixAt(i * CLOUD.length + j, obj.matrix);
++      });
++    }
++    ref.current.instanceMatrix.needsUpdate = true;
++  });
++  return <instancedMesh ref={ref} args={[GEO.dot, undefined, n * CLOUD.length]} frustumCulled={false}>
++    <meshStandardMaterial ref={mat} roughness={1} emissive="#ffffff" emissiveIntensity={0.35} toneMapped={false} />
++  </instancedMesh>;
++}
++
++/* ============ chim nhiệt đới ============ */
++const BIRDS = [['#ff3b30', '#ffd23f', '#1e63ff'], ['#1e9bff', '#ffd23f', '#0d5bd1'], ['#15171f', '#ffffff', '#15171f'], ['#22c55e', '#fde047', '#ef4444']];
++const Blob = ({ c, s, at, ...p }) => <mesh geometry={GEO.dot} scale={s} position={at} {...p}><meshStandardMaterial color={c} roughness={0.5} toneMapped={false} /></mesh>;
++function Bird({ i, R }) {
++  const root = useRef(), wings = useRef([]);
++  const [body, belly, wing] = BIRDS[i % BIRDS.length], toucan = i % BIRDS.length === 2;
++  useFrame(({ clock, camera }) => {
++    const t = clock.elapsedTime, flock = Math.floor(i / 3), m = i % 3, dir = flock % 2 ? -1 : 1;
++    const a = dir * t * (0.13 + flock * 0.025) + flock * 2.2 - dir * m * 0.14;
++    const d = R + 1.5 + flock * 1.4 + m * 0.5 + Math.sin(a * 3 + flock) * 1.6;
++    root.current.position.set(Math.sin(a) * d, 5.6 + flock * 0.6 + m * 0.25 + Math.sin(t * 1.3 + i) * 0.4, Math.cos(a) * d);
++    root.current.rotation.set(0, a + dir * Math.PI / 2, dir * 0.22);
++    // bay ngang trước ống kính thì thu nhỏ để không che người chơi
++    root.current.scale.setScalar(1.15 * (1 - 0.95 * smoothstep(Math.cos(a - Math.atan2(camera.position.x, camera.position.z)), 0.25, 0.75)));
++    const beat = Math.sin(t * 9 + i * 1.7), glide = Math.sin(t * 0.7 + i) > 0.6 ? 0.2 : 1; // thỉnh thoảng lượn không vỗ
++    wings.current.forEach((w, k) => w && (w.rotation.z = (k ? 1 : -1) * beat * 0.85 * glide));
++  });
++  return <group ref={root}>
++    <Blob c={body} s={[0.2, 0.2, 0.34]} />
++    <Blob c={belly} s={[0.15, 0.14, 0.26]} at={[0, -0.08, 0.05]} />
++    <Blob c={body} s={0.17} at={[0, 0.14, 0.3]} />
++    {[-1, 1].map(x => <Blob key={x} c="#111" s={0.035} at={[x * 0.14, 0.18, 0.38]} />)}
++    <mesh position={[0, 0.11, toucan ? 0.62 : 0.52]} rotation-x={Math.PI / 2} scale={toucan ? [1.3, 1.6, 1.3] : 1}><coneGeometry args={[0.08, 0.24, 10]} /><meshStandardMaterial color="#ff9f1c" toneMapped={false} /></mesh>
++    <Blob c={wing} s={[0.1, 0.035, 0.34]} at={[0, 0.02, -0.46]} />
++    {[-1, 1].map((x, k) => <group key={x} ref={e => (wings.current[k] = e)} position={[x * 0.14, 0.07, 0]}>
++      <Blob c={wing} s={[0.34, 0.035, 0.17]} at={[x * 0.3, 0, -0.02]} />
++      <Blob c={belly} s={[0.18, 0.03, 0.09]} at={[x * 0.6, 0, -0.08]} />
++    </group>)}
++  </group>;
++}
++
++function Fireflies({ R }) {
++  const ref = useRef();
++  useFrame(({ clock }) => {
++    const t = clock.elapsedTime;
++    for (let i = 0; i < 60; i++) {
++      const a = i * 2.4 + Math.sin(t * 0.2 + i) * 0.5, d = 3 + (i * 7.3) % (R + 1);
++      obj.position.set(Math.sin(a) * d, 0.7 + (i % 5) * 0.35 + Math.sin(t * 1.1 + i) * 0.4, Math.cos(a) * d);
++      obj.rotation.set(0, 0, 0); obj.scale.setScalar(Math.max(0, Math.sin(t * 2 + i * 1.7)) * 0.055); obj.updateMatrix(); ref.current.setMatrixAt(i, obj.matrix);
++    }
++    ref.current.instanceMatrix.needsUpdate = true;
++  });
++  return <instancedMesh ref={ref} args={[GEO.dot, undefined, 60]} frustumCulled={false}><meshBasicMaterial color="#e2ff6b" toneMapped={false} /></instancedMesh>;
++}
++
++export default function AmazonEnvironment({ mode = 'day', R = 9 }) {
++  const night = mode === 'night';
++  // userData.noShadow: đống lửa không tính bóng cho rừng, giữ máy nhẹ
++  return <group userData={{ noShadow: true }}>
++    <Sky mode={mode} R={R} />
++    <Celestial mode={mode} />
++    {night && <><Stars radius={70} depth={20} count={1500} factor={3} fade /><Fireflies R={R} /></>}
++    <Jungle R={R} />
++    <Clouds R={R} mode={mode} />
++    {!night && mode !== 'omen' && Array.from({ length: 9 }, (_, i) => <Bird key={i} i={i} R={R} />)}
++    {[0, 1, 2].map(i => <Streak key={i} i={i} R={R} />)}
++    <Leaves R={R} />
++  </group>;
++}
+diff --git a/client/src/CampTent.jsx b/client/src/CampTent.jsx
+new file mode 100644
+index 0000000..8736e2b
+--- /dev/null
++++ b/client/src/CampTent.jsx
+@@ -0,0 +1,175 @@
++// Lều cắm trại theo màu người chơi: vải bạt phồng, cửa vén hai bên, cọc gỗ, dây neo, đèn lồng và bảng tên.
++// Phần tĩnh được gộp thành vài khối để 30 lều vẫn nhẹ máy.
++import { useMemo, useRef } from 'react';
++import { useFrame } from '@react-three/fiber';
++import { Html } from '@react-three/drei';
++import * as THREE from 'three';
++import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
++import { spring } from './bounce.js';
++
++// 30 màu cho tối đa 30 người, xếp xen kẽ để hai lều cạnh nhau khác hẳn nhau
++export const PLAYER_COLORS = ['#ef3b4a', '#2f7df6', '#ffc61a', '#9b4dff', '#ff7a1a', '#12c2b0', '#ff5fa8', '#8ee02a', '#38c6ff', '#b5651d',
++  '#c81e78', '#f2f2f2', '#4b4ad9', '#ff8f7a', '#0f8a6a', '#d9a5ff', '#a8202f', '#ffee8a', '#1c4f9c', '#7fe8c4',
++  '#4a4f5c', '#d4a96a', '#ff3df2', '#6b8e23', '#9fd4ff', '#ffb347', '#6a2c91', '#007f99', '#1f9d2f', '#9aa6b8'];
++
++const W = 1.1, H = 1.75, BACK = -1.05, FRONT = 0.7;
++const v3 = (...a) => new THREE.Vector3(...a);
++const mix = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k);
++
++// tô màu cho một khối để gộp chung nhiều khối vào một lần vẽ
++function part(geo, color) {
++  const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(color), a = new Float32Array(g.attributes.position.count * 3);
++  for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
++  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
++  return g;
++}
++const rod = (a, b, r, color) => {
++  const d = v3(...b).sub(v3(...a)), g = new THREE.CylinderGeometry(r, r, d.length(), 6);
++  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), d.clone().normalize()));
++  g.translate(...v3(...a).addScaledVector(d, 0.5).toArray());
++  return part(g, color);
++};
++const knob = (at, r, color) => part(new THREE.SphereGeometry(r, 8, 6).translate(...at), color);
++
++/* ---------- thân lều ---------- */
++// mặt cắt vòm: u chạy 0→1 từ chân trái sang chân phải; t chạy 0→1 từ đuôi lều ra cửa
++function surface(u, t) {
++  const x = -Math.cos(Math.PI * u), y = Math.max(0, 1 - Math.abs(x) ** 1.7) ** 0.8;
++  const round = t < 0.45 ? Math.sqrt(Math.max(0, 1 - ((0.45 - t) / 0.45) ** 2)) : 1; // đuôi bo tròn
++  const puff = 1 + 0.07 * Math.abs(Math.sin(Math.PI * 3 * u)) + 0.035 * Math.sin(Math.PI * t); // ba múi vải căng phồng
++  return v3(x * W * puff * round, y * H * puff * round ** 0.8, BACK + (FRONT - BACK) * t);
++}
++function shell(color) {
++  const NU = 30, NT = 14, pos = [], uv = [], col = [], index = [], light = mix(color, '#ffffff', 0.22), base = new THREE.Color(color);
++  for (let j = 0; j <= NT; j++) for (let i = 0; i <= NU; i++) {
++    const u = i / NU, t = (j / NT) ** 1.4;
++    pos.push(...surface(u, t).toArray()); uv.push(u * 4, t * 2);
++    (u > 0.33 && u < 0.67 ? light : base).toArray(col, col.length);
++    if (i < NU && j < NT) { const a = j * (NU + 1) + i; index.push(a, a + NU + 1, a + 1, a + 1, a + NU + 1, a + NU + 2); }
++  }
++  const g = new THREE.BufferGeometry();
++  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
++  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(index); g.computeVertexNormals();
++  return g.toNonIndexed();
++}
++const curve = (fn, n = 24) => new THREE.CatmullRomCurve3(Array.from({ length: n + 1 }, (_, i) => fn(i / n)));
++const tube = (fn, r, color) => part(new THREE.TubeGeometry(curve(fn), 24, r, 6), color);
++
++/* ---------- mặt trước ---------- */
++function doorShape() {
++  const s = new THREE.Shape(); s.moveTo(-0.46, 0); s.quadraticCurveTo(-0.45, 0.92, 0, 1.2); s.quadraticCurveTo(0.45, 0.92, 0.46, 0); return s;
++}
++// tấm rèm cửa vén sang một bên (side = -1 trái, 1 phải)
++function flap(side, color) {
++  const s = new THREE.Shape(), m = x => x * side;
++  s.moveTo(m(0.02), 1.22); s.quadraticCurveTo(m(0.4), 1.15, m(0.52), 0.98); s.quadraticCurveTo(m(0.74), 0.7, m(0.6), 0.5);
++  s.quadraticCurveTo(m(0.78), 0.28, m(0.76), 0.03); s.lineTo(m(0.46), 0.03); s.quadraticCurveTo(m(0.42), 0.3, m(0.5), 0.5); s.quadraticCurveTo(m(0.4), 0.92, m(0.02), 1.22);
++  const g = new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelThickness: 0.045, bevelSize: 0.03, bevelSegments: 2, curveSegments: 6 });
++  return part(g.translate(0, 0, FRONT + 0.05), color);
++}
++
++function buildCloth(color) {
++  const accent = mix(color, '#ffffff', 0.6), deep = mix(color, '#000000', 0.25);
++  const front = new THREE.Shape(Array.from({ length: 37 }, (_, i) => { const p = surface(i / 36, 1); return new THREE.Vector2(p.x, p.y); }));
++  return mergeGeometries([
++    shell(color),
++    part(new THREE.ShapeGeometry(front).translate(0, 0, FRONT - 0.01), mix(color, '#fff2d8', 0.45)),
++    tube(u => surface(u, 1), 0.085, accent), knob([-W, 0.03, FRONT], 0.1, accent), knob([W, 0.03, FRONT], 0.1, accent), // viền cửa mập mạp
++    tube(t => surface(1 / 3, 0.04 + t * 0.96), 0.032, accent), tube(t => surface(2 / 3, 0.04 + t * 0.96), 0.032, accent), // đường may
++    flap(-1, color), flap(1, color),
++    ...[-1, 1].map(x => part(new THREE.TorusGeometry(0.1, 0.035, 8, 16).translate(x * 0.57, 0.5, FRONT + 0.11), accent)), // dây buộc rèm
++    // túi ngủ cuộn tròn cạnh cửa
++    part(new THREE.CapsuleGeometry(0.17, 0.34, 6, 12).rotateZ(Math.PI / 2).rotateY(0.35).translate(-0.98, 0.17, FRONT + 0.42), deep),
++    ...[-0.14, 0.14].map(x => part(new THREE.TorusGeometry(0.175, 0.025, 8, 16).rotateY(Math.PI / 2 + 0.35).translate(-0.98 + x * 0.94, 0.17, FRONT + 0.42 - x * 0.34), accent)),
++    // nắp và đế đèn lồng
++    part(new THREE.ConeGeometry(0.17, 0.13, 12).translate(0, 1.62, FRONT + 0.34), color),
++    part(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 12).translate(0, 1.31, FRONT + 0.34), color)
++  ]);
++}
++const cache = new Map();
++const clothFor = color => cache.get(color) ?? cache.set(color, buildCloth(color)).get(color);
++
++/* ---------- cọc gỗ, dây neo (giống nhau cho mọi lều) ---------- */
++const WOOD = '#a86a38', ROPE = '#f3e3bd';
++function buildGear() {
++  const parts = [
++    rod([-W * 1.18, 0, FRONT + 0.14], [W * 0.27, H * 1.25, FRONT + 0.14], 0.055, WOOD), rod([W * 1.18, 0, FRONT + 0.14], [-W * 0.27, H * 1.25, FRONT + 0.14], 0.055, WOOD), // hai cọc bắt chéo
++    knob([W * 0.27, H * 1.25, FRONT + 0.14], 0.075, '#d9a066'), knob([-W * 0.27, H * 1.25, FRONT + 0.14], 0.075, '#d9a066'),
++    rod([0, H + 0.07, -0.5], [0, H + 0.02, FRONT + 0.36], 0.05, WOOD), knob([0, H + 0.02, FRONT + 0.36], 0.065, '#d9a066'), // đòn nóc
++    rod([0, H + 0.02, FRONT + 0.34], [0, 1.66, FRONT + 0.34], 0.012, ROPE), // dây treo đèn
++    rod([0, H, -0.3], [0, H + 0.68, -0.3], 0.03, WOOD), knob([0, H + 0.7, -0.3], 0.055, '#ffd166'), // cột cờ
++    rod([1.02, 0, FRONT + 0.42], [1.02, 0.72, FRONT + 0.42], 0.05, WOOD) // cọc bảng tên
++  ];
++  for (const x of [-1, 1]) for (const [z, pz] of [[0.3, 0.55], [-0.35, -0.8]]) {
++    parts.push(rod([x * 0.82, 1.03, z], [x * 1.52, 0.1, pz], 0.017, ROPE), rod([x * 1.56, 0, pz + 0.02], [x * 1.47, 0.22, pz - 0.02], 0.045, WOOD));
++  }
++  return mergeGeometries(parts);
++}
++
++/* ---------- vật liệu ---------- */
++function canvasTexture(size, draw) {
++  const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'));
++  return new THREE.CanvasTexture(c);
++}
++let shared;
++function assets() {
++  if (shared) return shared;
++  // vân dệt của vải bạt
++  const weave = canvasTexture(64, x => {
++    x.fillStyle = '#fafafa'; x.fillRect(0, 0, 64, 64);
++    for (let i = 0; i < 64; i += 4) { x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(i, 0, 1, 64); x.fillRect(0, i, 64, 1); }
++    for (let i = 0; i < 500; i++) { x.fillStyle = `rgba(0,0,0,${(i % 5) * 0.016})`; x.fillRect((i * 37) % 64, (i * 53 + (i >> 4)) % 64, 2, 1); }
++  });
++  weave.wrapS = weave.wrapT = THREE.RepeatWrapping; weave.repeat.set(1.4, 1.4); weave.colorSpace = THREE.SRGBColorSpace; weave.anisotropy = 4;
++  const glow = canvasTexture(128, x => {
++    const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
++    g.addColorStop(0, 'rgba(255,210,120,1)'); g.addColorStop(0.4, 'rgba(255,170,60,0.45)'); g.addColorStop(1, 'rgba(255,150,40,0)');
++    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
++  });
++  shared = {
++    glow, gear: buildGear(),
++    cloth: new THREE.MeshStandardMaterial({ vertexColors: true, map: weave, bumpMap: weave, bumpScale: 0.6, roughness: 0.78, side: THREE.DoubleSide }),
++    wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
++    door: new THREE.ShapeGeometry(doorShape()).translate(0, 0, FRONT + 0.015),
++    flag: new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 0.16), new THREE.Vector2(0.55, 0), new THREE.Vector2(0, -0.16)]))
++  };
++  return shared;
++}
++
++const SIGN = { background: 'linear-gradient(#9a6034,#6f4020)', color: '#fff6e0', border: '3px solid', borderRadius: 8, padding: '0 8px', font: '700 12px Philosopher, serif', whiteSpace: 'nowrap', boxShadow: '0 3px 0 #3b2312' };
++
++export default function CampTent({ position, name, color, lit, onClick }) {
++  const a = assets(), cloth = useMemo(() => clothFor(color), [color]);
++  const puff = useRef(), flag = useRef(), glass = useRef(), door = useRef(), halo = useRef(), pool = useRef();
++  const s = useRef({ jelly: { x: 0, v: 0 }, on: lit ? 1 : 0, seed: Math.random() * 9 }).current;
++  useFrame(({ clock }, delta) => {
++    const t = clock.elapsedTime, dt = Math.min(delta, 0.05);
++    // lều nhún như cao su khi được chạm, và phập phồng nhẹ theo gió
++    const j = spring(s.jelly, 0, dt, 3, 0.18) + Math.sin(t * 1.7 + s.seed) * 0.008;
++    puff.current.scale.set(1 - j * 0.6, 1 + j, 1 - j * 0.6);
++    flag.current.rotation.y = -0.5 + Math.sin(t * 4 + s.seed) * 0.4;
++    // đèn lồng sáng dần khi trời tối
++    s.on = THREE.MathUtils.damp(s.on, lit ? 1 : 0, 2.5, dt);
++    const flicker = s.on * (0.93 + Math.sin(t * 9 + s.seed * 3) * 0.07);
++    glass.current.emissiveIntensity = 0.08 + flicker * 2.2;
++    door.current.emissiveIntensity = flicker * 0.45;
++    halo.current.material.opacity = flicker * 0.75; pool.current.material.opacity = flicker * 0.5;
++    halo.current.visible = pool.current.visible = s.on > 0.01;
++  });
++  const touch = v => { s.jelly.v += v; };
++  return <group position={[position[0], 0, position[1]]} rotation-y={Math.atan2(-position[0], -position[1])}
++    onClick={e => { touch(-2.6); onClick?.(e); }}
++    onPointerOver={e => { e.stopPropagation(); touch(0.9); document.body.style.cursor = 'pointer'; }}
++    onPointerOut={() => (document.body.style.cursor = '')}>
++    <group ref={puff}>
++      <mesh geometry={cloth} material={a.cloth} />
++      <mesh geometry={a.gear} material={a.wood} />
++      <mesh geometry={a.door}><meshStandardMaterial ref={door} color="#3a2418" emissive="#ff9a2e" emissiveIntensity={0} roughness={1} /></mesh>
++      <mesh ref={flag} geometry={a.flag} position={[0, H + 0.5, -0.3]}><meshStandardMaterial color={color} side={THREE.DoubleSide} /></mesh>
++      <mesh position={[0, 1.46, FRONT + 0.34]} scale={[1, 1.15, 1]}><sphereGeometry args={[0.13, 14, 12]} /><meshStandardMaterial ref={glass} color="#fff0c2" emissive="#ffb733" toneMapped={false} /></mesh>
++    </group>
++    <sprite ref={halo} position={[0, 1.46, FRONT + 0.4]} scale={1.5}><spriteMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></sprite>
++    <mesh ref={pool} position={[0, 0.045, FRONT + 0.75]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.25, 24]} /><meshBasicMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
++    <Html center position={[1.02, 0.84, FRONT + 0.42]} zIndexRange={[5, 0]}><div style={{ ...SIGN, borderColor: color }}>{name}</div></Html>
++  </group>;
++}
+diff --git a/client/src/Campfire.jsx b/client/src/Campfire.jsx
+new file mode 100644
+index 0000000..c28f48d
+--- /dev/null
++++ b/client/src/Campfire.jsx
+@@ -0,0 +1,174 @@
++// Đống lửa trại giữa sân: vòng đá cuội, củi có vân gỗ, lửa nhiều lớp, tàn lửa và ánh sáng đổ bóng mềm.
++// Dùng: <Campfire mode={mode} reach={R} />  (mode: day | night | dusk | omen | calm)
++import { useLayoutEffect, useMemo, useRef } from 'react';
++import { useFrame, useThree } from '@react-three/fiber';
++import * as THREE from 'three';
++
++const TAU = Math.PI * 2;
++
++/* ---------- vân gỗ vẽ bằng canvas, không cần file ảnh ---------- */
++function paint(draw) {
++  const c = document.createElement('canvas'); c.width = c.height = 128;
++  draw(c.getContext('2d'));
++  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
++}
++const bark = () => paint(x => {
++  x.fillStyle = '#9a5b32'; x.fillRect(0, 0, 128, 128);
++  for (let i = 0; i < 26; i++) { // sọc vỏ cây uốn nhẹ
++    const u = (i * 37) % 128;
++    x.strokeStyle = i % 3 ? '#6e3d1f' : '#bd7b45'; x.lineWidth = 2 + (i % 4); x.lineCap = 'round';
++    x.beginPath(); x.moveTo(u, (i * 53) % 60 - 10); x.bezierCurveTo(u + 7, 40, u - 7, 80, u + 2, 70 + (i * 29) % 70); x.stroke();
++  }
++  [[30, 40], [92, 90]].forEach(([u, v]) => { x.fillStyle = '#4a2813'; x.beginPath(); x.ellipse(u, v, 6, 11, 0, 0, TAU); x.fill(); });
++});
++const rings = () => paint(x => {
++  x.fillStyle = '#f0c07c'; x.fillRect(0, 0, 128, 128);
++  x.strokeStyle = '#b9793f'; x.lineWidth = 5;
++  [12, 27, 41].forEach(r => { x.beginPath(); x.arc(64, 66, r, 0, TAU); x.stroke(); });
++  x.strokeStyle = '#7a4522'; x.lineWidth = 12; x.beginPath(); x.arc(64, 64, 60, 0, TAU); x.stroke();
++});
++
++/* ---------- củi ---------- */
++const UP = new THREE.Vector3(0, 1, 0);
++function Log({ from, to, r, mats }) {
++  const { mid, q, len } = useMemo(() => {
++    const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to), d = b.clone().sub(a);
++    return { mid: a.add(b).multiplyScalar(0.5), len: d.length(), q: new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()) };
++  }, [from, to]);
++  return <mesh position={mid} quaternion={q} material={mats}><cylinderGeometry args={[r * 0.9, r, len, 14]} /></mesh>;
++}
++const LOGS = [
++  // hai khúc nằm ngang bắt chéo
++  { from: [-0.68, 0.14, -0.3], to: [0.68, 0.14, 0.3], r: 0.13 }, { from: [-0.62, 0.2, 0.36], to: [0.62, 0.2, -0.36], r: 0.12 },
++  // năm khúc dựng chụm đầu
++  ...Array.from({ length: 5 }, (_, i) => { const a = i / 5 * TAU + 0.5; return { from: [Math.cos(a) * 0.58, 0.08, Math.sin(a) * 0.58], to: [Math.cos(a) * 0.07, 0.86, Math.sin(a) * 0.07], r: 0.09 }; })
++];
++const STONES = Array.from({ length: 12 }, (_, i) => {
++  const a = i / 12 * TAU, k = (i * 7) % 5;
++  return { p: [Math.cos(a) * 0.86, 0.12, Math.sin(a) * 0.86], s: [0.23 + k * 0.012, 0.15 + (k % 3) * 0.025, 0.19], r: [0, -a + Math.PI / 2, (k - 2) * 0.06], c: ['#b8c0cc', '#9aa4b5', '#cfd5de', '#8b95a8'][i % 4] };
++});
++
++/* ---------- ngọn lửa: hình giọt nước, uốn lượn trong vertex shader ---------- */
++const DROP = new THREE.LatheGeometry(Array.from({ length: 25 }, (_, i) => {
++  const y = i / 24; return new THREE.Vector2(Math.max(0.001, Math.sin(Math.PI * y ** 0.55) * (1 - y * 0.45) * 0.5), y);
++}), 24);
++const flameShader = {
++  vertexShader: `
++    uniform float uTime, uPhase, uBend; varying float vH;
++    void main() {
++      vec3 p = position; float h = p.y, t = uTime + uPhase; vH = h;
++      p.y *= 1.0 + 0.14 * sin(t * 7.0) + 0.09 * sin(t * 12.3 + 1.7);
++      p.xz *= 1.0 + 0.1 * sin(t * 9.0 - h * 8.0);
++      p.x += sin(t * 6.0 - h * 5.0) * uBend * h * h;
++      p.z += cos(t * 4.6 - h * 4.0) * uBend * h * h;
++      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
++    }`,
++  fragmentShader: `
++    uniform vec3 uLow, uHigh; uniform float uOpacity; varying float vH;
++    void main() {
++      gl_FragColor = vec4(mix(uLow, uHigh, smoothstep(0.1, 0.85, vH)), uOpacity * (1.0 - 0.35 * smoothstep(0.7, 1.0, vH)));
++      #include <colorspace_fragment>
++    }`
++};
++function Flame({ low, high, w, h, at = [0, 0, 0], bend = 0.16, phase = 0, opacity = 1, order, time }) {
++  const uniforms = useMemo(() => ({ uTime: time, uPhase: { value: phase }, uBend: { value: bend }, uOpacity: { value: opacity }, uLow: { value: new THREE.Color(low) }, uHigh: { value: new THREE.Color(high) } }), []);
++  // vẽ từ lớp ngoài vào trong, không ghi depth để lớp vàng bên trong luôn nhìn thấy
++  return <mesh geometry={DROP} position={at} scale={[w, h, w]} renderOrder={order}>
++    <shaderMaterial {...flameShader} uniforms={uniforms} transparent depthWrite={false} />
++  </mesh>;
++}
++
++/* ---------- tàn lửa bay xoáy rồi mờ dần (tính toàn bộ trên GPU) ---------- */
++function Embers({ n = 70, time }) {
++  const size = useThree(s => s.size), dpr = useThree(s => s.viewport.dpr);
++  const seeds = useMemo(() => new Float32Array(Array.from({ length: n * 3 }, (_, i) => (Math.sin(i * 91.7) * 43758.5) % 1).map(Math.abs)), [n]);
++  const uniforms = useMemo(() => ({ uTime: time, uHeight: { value: 800 } }), []);
++  uniforms.uHeight.value = size.height * dpr;
++  return <points frustumCulled={false} renderOrder={6}>
++    <bufferGeometry>
++      <bufferAttribute attach="attributes-position" count={n} array={new Float32Array(n * 3)} itemSize={3} />
++      <bufferAttribute attach="attributes-seed" count={n} array={seeds} itemSize={3} />
++    </bufferGeometry>
++    <shaderMaterial transparent depthWrite={false} uniforms={uniforms}
++      vertexShader={`
++        attribute vec3 seed; uniform float uTime, uHeight; varying float vLife;
++        void main() {
++          float life = fract(uTime * (0.22 + seed.y * 0.3) + seed.x);
++          float a = seed.z * 6.2832 + life * (5.0 + seed.y * 4.0) + uTime * 0.6;
++          float r = 0.12 + life * (0.25 + seed.z * 0.55);
++          vec3 p = vec3(cos(a) * r, 0.6 + life * (2.4 + seed.y * 1.8), sin(a) * r);
++          vec4 mv = modelViewMatrix * vec4(p, 1.0);
++          vLife = life; gl_Position = projectionMatrix * mv;
++          gl_PointSize = (0.05 + seed.x * 0.06) * (1.0 - life * 0.6) * projectionMatrix[1][1] * uHeight * 0.5 / -mv.z;
++        }`}
++      fragmentShader={`
++        varying float vLife;
++        void main() {
++          float d = length(gl_PointCoord - 0.5);
++          float alpha = smoothstep(0.5, 0.2, d) * smoothstep(0.0, 0.08, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife));
++          if (alpha < 0.01) discard;
++          gl_FragColor = vec4(mix(vec3(1.0, 0.92, 0.35), vec3(1.0, 0.22, 0.03), vLife), alpha);
++          #include <colorspace_fragment>
++        }`} />
++  </points>;
++}
++
++/* ---------- bóng mềm cho mọi thứ đứng quanh lửa ---------- */
++// Nhân vật và nhà không tự khai báo castShadow, nên quét cảnh định kỳ (nhân vật đổi trang phục liên tục).
++function markShadows(o) {
++  if (o.userData.noShadow) return;
++  if (o.isMesh && !o.isInstancedMesh && o.material.isMeshStandardMaterial) {
++    o.geometry.boundingSphere || o.geometry.computeBoundingSphere();
++    // chỉ khối đủ lớn và đặc mới đổ bóng: bỏ mắt, móng, vật trong suốt cho nhẹ máy
++    const big = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) > 0.25;
++    o.castShadow = big && !o.material.transparent && o.geometry.type !== 'CircleGeometry' && o.geometry.type !== 'RingGeometry';
++    o.receiveShadow = true;
++  }
++  o.children.forEach(markShadows);
++}
++// Cần <Canvas shadows>.
++function useSoftShadows() {
++  const scene = useThree(s => s.scene), next = useRef(0);
++  useFrame(({ clock }) => {
++    if (clock.elapsedTime < next.current) return;
++    next.current = clock.elapsedTime + 0.5;
++    markShadows(scene);
++  });
++}
++
++const GLOW = { night: 50, omen: 40, dusk: 30, day: 9, calm: 9 };
++export default function Campfire({ position = [0, 0, -0.6], mode = 'night', reach = 9 }) {
++  const light = useRef(), bed = useRef(), time = useRef({ value: 0 }).current;
++  const wood = useMemo(() => {
++    const side = new THREE.MeshStandardMaterial({ map: bark(), roughness: 0.8 }), end = new THREE.MeshStandardMaterial({ map: rings(), roughness: 0.8 });
++    return [side, end, end];
++  }, []);
++  useLayoutEffect(() => () => wood.forEach(m => { m.map.dispose(); m.dispose(); }), [wood]);
++  useSoftShadows();
++  useFrame(({ clock }, dt) => {
++    const t = (time.value = clock.elapsedTime);
++    const flicker = 1 + Math.sin(t * 11) * 0.07 + Math.sin(t * 23 + 1) * 0.04 + Math.sin(t * 5.3) * 0.05;
++    const l = light.current;
++    l.userData.base = THREE.MathUtils.damp(l.userData.base ?? GLOW[mode], GLOW[mode], 2, dt);
++    l.intensity = l.userData.base * flicker;
++    l.position.x = Math.sin(t * 7) * 0.05; l.position.z = Math.cos(t * 9) * 0.05;
++    bed.current.scale.setScalar(flicker);
++  });
++  const tongue = { w: 0.32, bend: 0.2, low: '#ff3d0a', high: '#ff9d1f', order: 1, time };
++  return <group position={position} userData={{ noShadow: true }}>
++    {STONES.map((s, i) => <mesh key={i} position={s.p} scale={s.s} rotation={s.r}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color={s.c} roughness={0.85} /></mesh>)}
++    {LOGS.map((l, i) => <Log key={i} {...l} mats={wood} />)}
++    <group ref={bed} position={[0, 0.07, 0]}>
++      <mesh rotation-x={-Math.PI / 2}><circleGeometry args={[0.62, 24]} /><meshBasicMaterial color="#ff5a0a" toneMapped={false} /></mesh>
++      <mesh rotation-x={-Math.PI / 2} position-y={0.01}><circleGeometry args={[0.36, 24]} /><meshBasicMaterial color="#ffc31f" toneMapped={false} /></mesh>
++    </group>
++    {[0, 1, 2, 3].map(i => { const a = i / 4 * TAU + 0.2; return <Flame key={i} {...tongue} at={[Math.cos(a) * 0.36, 0.12, Math.sin(a) * 0.36]} h={0.8 + (i % 2) * 0.25} phase={i * 1.9} />; })}
++    <Flame low="#ff3d0a" high="#ff8a14" w={1.05} h={1.9} at={[0, 0.1, 0]} opacity={0.82} order={2} time={time} />
++    <Flame low="#ff7a00" high="#ffb514" w={0.76} h={1.45} at={[0, 0.14, 0]} opacity={0.92} phase={2.1} order={3} time={time} />
++    <Flame low="#ffc400" high="#ffe64d" w={0.5} h={1.02} at={[0, 0.17, 0]} bend={0.11} phase={4.2} order={4} time={time} />
++    <Flame low="#fffbe0" high="#fff27a" w={0.27} h={0.58} at={[0, 0.2, 0]} bend={0.07} phase={1.3} order={5} time={time} />
++    <Embers time={time} />
++    <pointLight ref={light} position={[0, 2.6, 0]} color={mode === 'omen' ? '#ff4a2a' : '#ff9a3c'} distance={reach + 9} decay={1.6}
++      castShadow shadow-mapSize={[512, 512]} shadow-radius={5} shadow-bias={-0.004} shadow-normalBias={0.04} />
++  </group>;
++}
+diff --git a/client/src/Character.jsx b/client/src/Character.jsx
+index 61e4e0e..29c73fd 100644
+--- a/client/src/Character.jsx
++++ b/client/src/Character.jsx
+@@ -2,8 +2,10 @@ import { useRef, useState } from 'react';
+ import { useFrame } from '@react-three/fiber';
+ import * as THREE from 'three';
+ import { play } from './sound.js';
++import { pose, SHOTS } from './poses.js';
++import { spring } from './bounce.js';
+ import { WOLVES } from '../../shared/roles.js';
+-const { lerp, clamp } = THREE.MathUtils;
++const { clamp } = THREE.MathUtils;
+ export const Mat = ({ c, glow, o = 1 }) => <meshStandardMaterial color={c} emissive={glow ? c : '#000'} emissiveIntensity={glow ? 1.4 : 0} transparent={o < 1} opacity={o} />;
+ export const Box = ({ s, c, glow, o, ...p }) => <mesh {...p}><boxGeometry args={s} /><Mat c={c} glow={glow} o={o} /></mesh>;
+ export const Ball = ({ r, c, glow, o, ...p }) => <mesh {...p}><sphereGeometry args={[r, 20, 20]} /><Mat c={c} glow={glow} o={o} /></mesh>;
+@@ -93,12 +95,15 @@ Object.assign(LOOK, {
+ 
+ // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
+ export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
+-  const root = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
+-  const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null }).current;
++  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
++  const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
+   const [shown, setShown] = useState(role);
+   const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
+-  useFrame(({ clock }) => {
+-    const g = root.current, now = clock.elapsedTime, t = action ? (performance.now() - action.at) / 1000 : 99;
++  useFrame(({ clock }, delta) => {
++    const g = root.current, b = body.current, now = clock.elapsedTime, dt = Math.min(delta, 0.1), t = action ? (performance.now() - action.at) / 1000 : 99;
++    // khớp nối lò xo: góc đuổi theo tư thế đích, hơi lố rồi nảy lại
++    const sp = (key, target, freq, zeta) => spring((s.sp[key] ??= { x: target, v: 0 }), target, dt, freq, zeta);
++    const kick = v => (s.jelly.v += v); // v < 0: bẹp xuống, v > 0: vươn lên
+     const leg = RUN + ACT, n = action?.dest2 ? 2 : 1, second = n > 1 && t >= leg, tl = second ? t - leg : t;
+     const busy = t < leg * n + RUN, acting = t < leg * n && tl > RUN && tl < leg;
+     const goal = action?.dest && t < leg * n ? (second ? action.dest2 : action.dest) : home;
+@@ -107,40 +112,79 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
+     const k = clamp((now - s.t0) / RUN, 0, 1), e = k * k * (3 - 2 * k), moving = k < 1 && Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]) > 0.1;
+     const bez = i => (1 - e) ** 2 * s.from[i] + 2 * (1 - e) * e * (s.from[i] + s.to[i]) * 0.4 + e * e * s.to[i];
+     g.position.x = bez(0); g.position.z = bez(1);
+-    const look = moving ? s.to : face || (acting && (second ? action.look2 : action.look)) || [0, 0];
+-    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z), diff = Math.atan2(Math.sin(yaw - g.rotation.y), Math.cos(yaw - g.rotation.y));
+-    g.rotation.y += diff * 0.18;
++    // kỹ năng tầm xa: đứng yên tại chỗ và quay mặt về mục tiêu ngay, kịp trước khi vật rời tay
++    const move = !moving && action ? pose(action.kind, t, tl, RUN, ACT) : null;
++    const ranged = move && SHOTS.includes(action.kind), next = ranged && t > RUN + 0.35 && action.look2; // Cupid, Du Côn: phát thứ hai
++    const look = moving ? s.to : (ranged && (next || action.look)) || face || (acting && (second ? action.look2 : action.look)) || [0, 0];
++    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z), turned = (s.sp.yaw ??= { x: g.rotation.y, v: 0 });
++    g.rotation.y = spring(turned, turned.x + Math.atan2(Math.sin(yaw - turned.x), Math.cos(yaw - turned.x)), dt, ranged ? 4 : 2.6, ranged ? 0.75 : 0.6);
+     // biến hình khi đổi ngày/đêm hoặc đổi vai: nhảy xoay 360°, đổi trang phục giữa chừng
+-    if (s.night !== night || (role !== shown && now - s.swap > 1)) { s.night = night; s.swap = now; play('transformPop'); }
++    if (s.night !== night || (role !== shown && now - s.swap > 1)) { s.night = night; s.swap = now; kick(3.5); play('transformPop'); }
+     const m = (now - s.swap) / 0.9, spin = m < 1;
+     if (role !== shown && (m > 0.5 || !alive)) setShown(role);
+-    const swing = moving ? Math.sin(now * 17) : 0;
+-    if (moving) play('step');
+-    legs.current.forEach((l, i) => l && (l.rotation.x = swing * (i ? -1.1 : 1.1)));
+-    arms.current.forEach((a, i) => a && (a.rotation.x = lerp(a.rotation.x, moving ? -swing * (i ? -1.5 : 1.5) : face && i ? -1.6 : acting ? -1.7 + (wolf ? Math.sin(t * 20) : ['seer', 'pi'].includes(action.kind) ? Math.sin(t * 8 + i * 3.14) * 0.6 : 0) : Math.sin(now * 2 + s.seed) * 0.08, 0.35)));
+-    arms.current.forEach((a, i) => a && (a.rotation.z = (i ? 1 : -1) * (acting && action.kind === 'seer' ? 0.6 + Math.cos(t * 8) * 0.5 : 0.18)));
++    // lấy đà khi nhận lệnh, khi xuất phát, khi phanh lại và khi bỏ phiếu
++    if (action && s.actAt !== action.at) { s.actAt = action.at; kick(-2.4); }
++    if (moving !== s.moving) { s.moving = moving; kick(moving ? -2 : -3.2); }
++    const voted = face ? face.join() : '';
++    if (voted !== s.voted) { s.voted = voted; if (voted) kick(-2.2); }
++    // dáng chạy lạch bạch: lắc hông, nhấc chân, mỗi bước chạm đất nhún một cái
++    const swing = moving ? Math.sin(now * 15) : 0, idle = Math.sin(now * 2 + s.seed);
++    if (moving) { play('step'); if (Math.sign(swing) !== s.foot) { s.foot = Math.sign(swing); kick(-1.3); } }
++    legs.current.forEach((l, i) => { if (!l) return; l.rotation.x = swing * (i ? -1.1 : 1.1); l.position.y = 0.42 + Math.max(0, swing * (i ? -1 : 1)) * 0.12; });
++    if (!alive) s.died ??= now; else s.died = null;
++    const fall = alive ? 0 : now - s.died, ghost = fall > 1.5;
++
++    /* tư thế đích */
++    let armX = [0, 1].map(i => moving ? swing * (i ? 1.5 : -1.5) : face && i ? -1.6 : acting ? -1.7 + (wolf ? Math.sin(t * 20) : ['seer', 'pi'].includes(action.kind) ? Math.sin(t * 8 + i * 3.14) * 0.6 : 0) : idle * 0.1);
++    let armZ = [0, 1].map(() => moving ? 0.4 + Math.abs(swing) * 0.35 : acting && action.kind === 'seer' ? 0.6 + Math.cos(t * 8) * 0.5 : 0.18 + idle * 0.04);
++    let lean = !alive && !ghost ? -1.5 : moving ? (wolf ? 0.6 : 0.3) : wolf ? 0.22 : 0, roll = swing * 0.15, turn = 0;
++    let headX = moving ? Math.abs(swing) * 0.12 - 0.06 : 0, headY = moving || acting || face ? 0 : Math.sin(now * 0.7 + s.seed) * 0.35;
++    const hop = acting && ['wolf', 'guard'].includes(action.kind) ? Math.abs(Math.sin((t - RUN) * 5)) * 0.8 : 0;
++    let y = ghost ? Math.min(1.6, (fall - 1.5) * 1.5) + Math.sin(now * 2) * 0.15 : spin ? Math.sin(m * Math.PI) * 1.6 : moving ? Math.abs(swing) * 0.24 : hop + Math.abs(Math.sin(now * 2.4 + s.seed)) * 0.06;
++    if (action?.kind === 'alpha' && t < 2.5) headX = -0.8;
++    // tư thế riêng của kỹ năng, ghi đè dáng mặc định ở trên
++    if (move) {
++      armX = move.arm; armZ = move.spread; turn = move.turn || 0; roll = move.roll || 0; y += move.hop || 0; headX = move.nod || 0; headY = move.shake || 0;
++      if (alive) lean = move.lean || 0;
++    }
++    if (action?.kind === 'turn' && t < 2.5) { y = -0.3; lean = 0.6; }
++    if (party || cheer) armX = [0, 1].map(() => -2.8 + Math.sin(now * 10) * 0.5);
++    if (party) y = Math.abs(Math.sin(now * 5)) * 2;
++    const drain = action?.kind === 'drain' && busy;
++    if (drain) { y = 1.1 + Math.sin(now * 5) * 0.15; lean = 0.45; }
++    if (action?.bad && acting) { lean = -1.4; y = 0; }
++    if (lift) y += lift;
++    if (tossed && moving) y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
++    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) headX = -0.8; // tru riêng với trăng
++
++    /* áp vào khớp */
++    arms.current.forEach((a, i) => { if (!a) return; a.rotation.x = sp('ax' + i, armX[i], 5.5, 0.45); a.rotation.z = (i ? 1 : -1) * sp('az' + i, armZ[i], 4.5, 0.4); });
++    const falling = !alive && !ghost;
++    b.rotation.x = sp('lean', lean, falling ? 2.4 : 3.5, falling ? 0.3 : 0.45); // ngã xuống thì nảy lên vài cái
++    b.rotation.z = sp('roll', roll, 5, 0.45);
++    b.rotation.y = spin ? m * Math.PI * 2 : party ? now * 4 : sp('turn', turn, 4, 0.5);
++    b.position.y = y;
++    head.current.rotation.x = sp('hx', headX, 4, 0.35);
++    head.current.rotation.y = sp('hy', headY, 3.5, 0.5);
++    head.current.rotation.z = sp('hz', -roll * 0.7, 3, 0.25); // đầu to nên lắc trễ theo thân
++
++    /* co giãn như cao su: vươn dài khi bay lên, bẹp khi chạm đất, giữ nguyên thể tích */
++    const vy = dt > 0 ? (y - (s.y ?? y)) / dt : 0;
++    s.y = y;
++    if (y > 0.35 + lift) s.high = true;
++    else if (s.high && y < 0.15 + lift) { s.high = false; kick(-2.2); }
++    const sy = clamp(spring(s.jelly, 1 + clamp(vy * 0.04, -0.14, 0.18) + Math.sin(now * 2.4 + s.seed) * 0.018, dt, 5, 0.26), 0.7, 1.35);
++    b.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
++    const blot = 0.55 * clamp(1 - (y - lift) * 0.2, 0.4, 1); // bóng tròn dưới chân nhỏ lại khi nhảy cao
++    shade.current.scale.set(blot, 0.01, blot);
++
++    /* phụ kiện và hiệu ứng */
+     sack.current.visible = alive && bagAt != null && performance.now() - bagAt > RUN * 1000;
+-    head.current.rotation.y = moving || acting || face ? 0 : Math.sin(now * 0.7 + s.seed) * 0.35;
+     eyes.current.scale.y = (now + s.seed) % 3.5 < 0.12 ? 0.1 : 1;
+-    if (!alive) s.died ??= now; else s.died = null;
+-    const fall = alive ? 0 : now - s.died, ghost = fall > 1.5, b = body.current;
+-    const recoil = acting && action.kind === 'shoot' ? Math.exp(-(t - RUN) * 5) : 0;
+-    b.rotation.x = !alive && !ghost ? -1.5 * clamp(fall * 2.5, 0, 1) : lerp(b.rotation.x, moving ? (wolf ? 0.6 : 0.35) : wolf ? 0.22 : -recoil * 0.6, 0.2);
+-    b.rotation.y = spin ? m * Math.PI * 2 : 0;
+-    const hop = acting && ['wolf', 'guard'].includes(action.kind) ? Math.abs(Math.sin((t - RUN) * 5)) * 0.8 : acting && ['cupid', 'save', 'poison'].includes(action.kind) ? 1.8 : 0;
+-    b.position.y = ghost ? Math.min(1.6, (fall - 1.5) * 1.5) + Math.sin(now * 2) * 0.15 : spin ? Math.sin(m * Math.PI) * 1.6 : moving ? Math.abs(swing) * 0.2 : hop + Math.abs(Math.sin(now * 2.4 + s.seed)) * 0.06;
+-    head.current.rotation.x = action?.kind === 'alpha' && t < 2.5 ? -0.8 : 0;
+-    if (action?.kind === 'turn' && t < 2.5) { b.position.y = -0.3; b.rotation.x = 0.6; }
+-    if (party || cheer) arms.current.forEach(a => a && (a.rotation.x = -2.8 + Math.sin(now * 10) * 0.5));
+-    if (party) { b.position.y = Math.abs(Math.sin(now * 5)) * 2; b.rotation.y = now * 4; }
+-    if (action?.kind === 'drain' && busy) { b.position.y = 1.1 + Math.sin(now * 5) * 0.15; b.rotation.x = 0.45; dust.current.visible = false; } else dust.current.visible = true;
+-    const flying = action?.kind === 'drain' && busy && moving;
++    const flying = drain && moving;
++    dust.current.visible = !drain;
+     body.current.visible = !flying; bats.current.visible = flying;
+     if (flying) bats.current.children.forEach((c, i) => { c.position.set(Math.sin(now * 6 + i * 1.3) * 0.7, 1.6 + Math.cos(now * 5 + i) * 0.5, Math.cos(now * 4 + i * 2) * 0.6); c.children.forEach((w, k) => (w.rotation.z = (k ? -1 : 1) * Math.sin(now * 22 + i) * 0.7)); });
+-    if (action?.bad && acting) { b.rotation.x = -1.4; b.position.y = 0; }
+-    if (lift) b.position.y += lift;
+-    if (tossed && moving) b.position.y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
+-    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) head.current.rotation.x = -0.8; // tru riêng với trăng
+     ring.current.visible = spin;
+     if (spin) ring.current.scale.setScalar(0.5 + m * 1.2);
+     smoke.current.visible = wolf && m < 1.4;
+@@ -148,8 +192,9 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
+     dust.current.children.forEach((p, i) => { const f = (now * 2.5 + i / 4) % 1; p.visible = moving; p.position.set((i % 2 ? 0.25 : -0.25), 0.1 + f * 0.4, -0.3 - f); p.scale.setScalar(0.22 * (1 - f)); });
+   });
+   const look = alive ? LOOK[shown] : null, skin = !alive ? '#eef6ff' : shown === 'ma_ca_rong' ? '#dfe3ee' : wolf ? '#8b8fa8' : '#ffd6b0', fur = wolf ? (shown === 'soi_don' ? '#aab0bd' : '#6b6f85') : color;
+-  return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={onClick}>
+-    <mesh geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
++  // chạm vào là nhân vật bẹp xuống rồi nảy lên
++  return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={ev => { s.jelly.v -= 4; onClick?.(ev); }}>
++    <mesh ref={shade} geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
+     <group ref={ring} visible={false}><P g="ring" c={wolf ? '#d00054' : '#ffe66d'} glow={1.5} s={0.8} at={[0, 0.2, 0]} rotation-x={1.57} /></group>
+     <group ref={smoke} visible={false}>{[0, 1, 2, 3, 4, 5].map(i => <P key={i} c={i % 2 ? '#14080c' : '#c9184a'} o={0.55} />)}</group>
+     <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} c="#fff" o={0.7} visible={false} />)}</group>
+@@ -173,6 +218,9 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
+         <P g="cap" c="#3b4a78" o={o} s={[0.14, 0.13, 0.14]} at={[0, -0.15, 0]} /><P c="#22223b" o={o} s={[0.17, 0.11, 0.24]} at={[0, -0.31, 0.06]} /></group>)}
+       {wolf && <><P c="#c5c8d6" s={[0.42, 0.2, 0.4]} at={[0, 1, 0]} /><P g="cone" c="#6b6f85" s={[0.18, 0.7, 0.18]} at={[0, 0.6, -0.55]} rotation-x={-2.1} /></>}
+       {look?.b}{look?.k}
++      {/* khăn quàng đúng màu lều, sói hay đổi trang phục vẫn nhận ra chủ lều */}
++      <P g="ring" c={color} o={o} s={wolf ? 0.45 : 0.4} at={[0, 0.98, 0]} rotation-x={1.57} />
++      <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
+       {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
+       {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
+       <group ref={sack} position={[0, 1.6, 0]} visible={false}><P g="cyl" c="#a1865f" s={[0.66, 0.85, 0.66]} /><P g="ring" c="#5c4a32" s={0.62} at={[0, -0.36, 0]} rotation-x={1.57} /></group>
+diff --git a/client/src/Village.jsx b/client/src/Village.jsx
+index f14c5b6..d97dc8a 100644
+--- a/client/src/Village.jsx
++++ b/client/src/Village.jsx
+@@ -1,23 +1,34 @@
+-import { useRef, useEffect, useState } from 'react';
++import { useRef, useEffect, useState, useMemo } from 'react';
+ import { Canvas, useFrame, useThree } from '@react-three/fiber';
+-import { OrbitControls, Html, Line } from '@react-three/drei';
+-import { Object3D } from 'three';
++import { OrbitControls, Html, Line, RoundedBox } from '@react-three/drei';
++import { Object3D, Color, NeutralToneMapping, RingGeometry, BufferAttribute, MathUtils } from 'three';
+ import { play } from './sound.js';
+-import Scenery, { Smoke } from './Scenery.jsx';
++import AmazonEnvironment from './AmazonEnvironment.jsx';
++import Campfire from './Campfire.jsx';
++import CampTent, { PLAYER_COLORS } from './CampTent.jsx';
+ import { Mat, Box, Ball, Cone, Chibi, RUN } from './Character.jsx';
++const { smoothstep } = MathUtils;
+ 
+-function House({ pos, name, night, color, onClick }) {
+-  return <group position={[pos[0], 0, pos[1]]} rotation-y={Math.atan2(-pos[0], -pos[1])} onClick={onClick}>
+-    <Box s={[1.7, 1.4, 1.5]} c="#ffe8c2" position={[0, 0.7, 0]} />
+-    <Cone r={1.55} h={0.65} seg={4} c={color} position={[0, 1.7, 0]} rotation={[0, Math.PI / 4, 0]} />
+-    <Cone r={1.15} h={0.75} seg={4} c={color} position={[0, 2.15, 0]} rotation={[0, Math.PI / 4, 0]} />
+-    <Box s={[0.28, 0.9, 0.28]} c="#9c6644" position={[0.5, 2, -0.3]} />
+-    {[-0.55, 0.55].map(x => <Box key={x} s={[0.36, 0.36, 0.05]} c={night ? '#ffd166' : '#bde0fe'} glow={night} position={[x, 0.85, 0.77]} />)}
+-    <Box s={[0.5, 0.8, 0.05]} c="#8a5a35" position={[0, 0.4, 0.77]} />
+-    <Ball r={0.14} c="#ffb83d" glow={night} position={[0.5, 0.95, 0.85]} />
+-    <Html center position={[0, 2.8, 0]} zIndexRange={[5, 0]}><div className="sign">{name}</div></Html>
+-  </group>;
++// bãi đất trống: đất nện ở giữa, viền cỏ, rồi hòa vào nền rừng
++function Clearing({ R, inner }) {
++  const geo = useMemo(() => {
++    const g = new RingGeometry(0.01, R + 7, 96, 56), p = g.attributes.position, col = new Float32Array(p.count * 3);
++    const dirt = new Color('#e8bf7e'), grass = new Color('#67c34a'), floor = new Color('#35a845'), c = new Color();
++    for (let i = 0; i < p.count; i++) {
++      const x = p.getX(i), y = p.getY(i), a = Math.atan2(y, x), d = Math.hypot(x, y) + Math.sin(a * 7) * 0.22 + Math.sin(a * 13 + 2) * 0.12; // mép lượn tự nhiên
++      c.copy(dirt).lerp(grass, smoothstep(d, inner + 1.2, inner + 2)).lerp(floor, smoothstep(d, R + 2, R + 6)).toArray(col, i * 3);
++    }
++    g.setAttribute('color', new BufferAttribute(col, 3));
++    return g;
++  }, [R, inner]);
++  useEffect(() => () => geo.dispose(), [geo]);
++  return <mesh geometry={geo} rotation-x={-Math.PI / 2} receiveShadow><meshStandardMaterial vertexColors roughness={0.9} /></mesh>;
+ }
++// gốc cây làm bục đứng
++const Stump = ({ p, h, r = 0.65 }) => <group position={[p[0], 0, p[1]]}>
++  <mesh position-y={h / 2}><cylinderGeometry args={[r, r * 1.18, h, 14]} /><Mat c="#8a5530" /></mesh>
++  <mesh position-y={h + 0.006} rotation-x={-Math.PI / 2}><circleGeometry args={[r * 0.86, 20]} /><Mat c="#e8b878" /></mesh>
++</group>;
+ 
+ function Arrow({ e, a, b, delay }) {
+   const r = useRef();
+@@ -144,14 +155,13 @@ function CameraRig({ focus }) {
+   return null;
+ }
+ 
+-const COLORS = ['#ef476f', '#ffb703', '#06d6a0', '#3a86ff', '#9b5de5', '#fb5607'];
+ export default function Village({ players, night, me, room, fx, onPick }) {
+   const n = players.length, R = Math.max(9, n * 0.55), inner = Math.max(3.6, n * 0.18);
+   const index = Object.fromEntries(players.map((p, i) => [p.id, i]));
+   const at = (id, r) => { const a = index[id] / n * Math.PI * 2; return [Math.sin(a) * r, Math.cos(a) * r]; };
+   const house = id => at(id, R), door = id => at(id, R - 1.9);
+   const modAt = [R * 0.55, R * 0.25];
+-  const stand = p => p.mod ? modAt : room?.exile === p.id ? at(p.id, R + 1.2) : room?.lynched?.includes(p.id) || room?.accused?.includes(p.id) ? [0, 1] : night ? door(p.id) : at(p.id, inner);
++  const stand = p => p.mod ? modAt : room?.exile === p.id ? at(p.id, R + 1.8) : room?.lynched?.includes(p.id) || room?.accused?.includes(p.id) ? [0, 2] : night ? door(p.id) : at(p.id, inner);
+   const byId = id => players.find(p => p.id === id);
+   const votes = Object.entries(room?.votes || {}).filter(([a, b]) => a in index && b in index);
+   const effects = fx.filter(e => e.from in index && e.to in index);
+@@ -167,36 +177,36 @@ export default function Village({ players, night, me, room, fx, onPick }) {
+   const tanner = room?.winner === 'chan_doi' && room.phase === 'ended' ? players.find(p => p.role === 'chan_doi' && room.lynched?.includes(p.id))?.id : null;
+   const mode = sky || (night ? 'night' : ['vote', 'judge', 'verdict'].includes(room?.phase) ? 'dusk' : 'day');
+ 
+-  return <Canvas dpr={[1, 1.5]} camera={{ position: [0, 17, 24], fov: 45 }}>
+-    <Scenery mode={mode} R={R} />
++  return <Canvas shadows="soft" gl={{ toneMapping: NeutralToneMapping }} dpr={[1, 1.5]} camera={{ position: [0, 17, 24], fov: 45 }}>
++    <AmazonEnvironment mode={mode} R={R} />
++    <Campfire mode={mode} reach={R} />
+     {tanner && <Fireworks />}
+-    {players.some(p => p.mod) && <Box s={[1.2, 1, 1.2]} c="#4c1d1d" position={[modAt[0], 0.5, modAt[1]]} />}
++    {players.some(p => p.mod) && <Stump p={modAt} h={1} />}
+     {room?.board && <Writer key={room.board.length} />}
+-    {room?.board && <group position={[0, 0, -3.4]}><Box s={[0.18, 1.6, 0.18]} c="#6f4518" position={[0, 0.8, 0]} /><Box s={[2.6, 1.2, 0.16]} c="#a86b3c" position={[0, 2, 0]} />
++    {room?.board && <group position={[0, 0, -3.4]}><mesh position-y={0.8}><cylinderGeometry args={[0.12, 0.14, 1.6, 10]} /><Mat c="#6f4518" /></mesh><RoundedBox args={[2.6, 1.2, 0.18]} radius={0.09} position={[0, 2, 0]}><Mat c="#a86b3c" /></RoundedBox>
+       <Html center position={[0, 2, 0.2]} zIndexRange={[5, 0]}><div className="board">{room.board}</div></Html></group>}
+-    <Smoke spots={players.map(p => { const [x, z] = house(p.id); return [x * 1.02, z * 1.02]; })} />
+-    <mesh rotation-x={-Math.PI / 2}><circleGeometry args={[R + 4, 64]} /><Mat c="#7ccf5a" /></mesh>
+-    <mesh rotation-x={-Math.PI / 2} position-y={0.02}><circleGeometry args={[inner + 1.5, 48]} /><Mat c="#e6cc98" /></mesh>
+-    <Box s={[1.6, 0.4, 1]} c="#a86b3c" position={[0, 0.2, -2.2]} />
++    <Clearing R={R} inner={inner} />
++    {/* khúc gỗ làm ghế cạnh lửa */}
++    <mesh position={[0, 0.27, -2.3]} rotation-z={Math.PI / 2}><capsuleGeometry args={[0.27, 1.3, 8, 16]} /><Mat c="#9a6034" /></mesh>
+     {players.map((p, i) => {
+       const e = [...effects].reverse().find(f => f.from === p.id && (night || room?.phase === 'hunter' || ['shoot', 'inherit'].includes(f.kind)));
+       const target = room?.votes?.[p.id];
+       const stays = e && ['seer', 'shoot', 'cupid', 'turn', 'save', 'poison', 'alpha', 'soul', 'inherit', 'sick', 'sling', 'mason', 'germ', 'sober'].includes(e.kind);
+       return <group key={p.id}>
+-        <House pos={house(p.id)} name={p.name} night={night} color={COLORS[i % 6]} onClick={click(p.id)} />
++        <CampTent position={house(p.id)} name={p.name} color={PLAYER_COLORS[i % PLAYER_COLORS.length]} lit={mode === 'night' || mode === 'omen'} onClick={click(p.id)} />
+         {(me?.masons?.includes(p.id) || me?.hood?.includes(p.id) || me?.hearts?.includes(p.id) || me?.pin === p.id || me?.notes?.includes(p.id) || me?.cult?.includes(p.id) || (me?.role === 'phan_boi' && me.mates.includes(p.id))) && <Html center position={[stand(p)[0], 3.1, stand(p)[1]]} zIndexRange={[6, 0]}><div className="mark">{me.hearts?.includes(p.id) && '💗'}{me.pin === p.id && '🎯'}{me.masons?.includes(p.id) && '🔺'}{me.hood?.includes(p.id) && '🔴'}{me.notes?.includes(p.id) && <span className="notes">♫♪</span>}{me.cult?.includes(p.id) && '🕯️'}{me.role === 'phan_boi' && me.mates.includes(p.id) && <span className="fang">🦷</span>}</div></Html>}
+         {p.revealed && <Wave p={stand(p)} c="#ffd23f" />}
+-        {p.mayor && ['vote', 'judge'].includes(room?.phase) && <><Box s={[1.1, 0.7, 1.1]} c="#a86b3c" position={[stand(p)[0], 0.35, stand(p)[1]]} /><Html center position={[stand(p)[0], 3.9, stand(p)[1]]} zIndexRange={[6, 0]}><div className="card2 gold">PHIẾU ×2</div></Html></>}
++        {p.mayor && ['vote', 'judge'].includes(room?.phase) && <><Stump p={stand(p)} h={0.7} /><Html center position={[stand(p)[0], 3.9, stand(p)[1]]} zIndexRange={[6, 0]}><div className="card2 gold">PHIẾU ×2</div></Html></>}
+         {p.id === me?.id && p.alive && ['vote', 'judge'].includes(room?.phase) && ['hoa_binh', 'ngo'].includes(me.role) && <Html center position={[stand(p)[0], 3.4, stand(p)[1]]} zIndexRange={[6, 0]}><div className={'card2 ' + me.role}>{me.role === 'ngo' ? 'TREO CỔ' : '🕊️ THA BỔNG'}</div></Html>}
+         {p.mayor && <Html center position={[...at(p.id, night ? R - 1.9 : inner)].flatMap((v, i) => i ? [2.4, v] : [v])} zIndexRange={[6, 0]}>🏅</Html>}
+-        <Chibi home={stand(p)} color={COLORS[i % 6]} night={night} bagAt={room?.muted === p.id ? 0 : effects.find(f => f.kind === 'mute' && f.to === p.id)?.at} lift={p.mod ? 1 : p.mayor && ['vote', 'judge'].includes(room?.phase) ? 0.7 : 0} tossed={room?.exile === p.id} alive={p.mod || p.id === tanner || byId(p.id).alive !== false} party={p.id === tanner} bandage={me?.wounded && p.id === me.id} cheer={me?.role === 'phan_boi' && p.id === me.id && effects.some(f => f.kind === 'wolf')} onClick={click(p.id)}
+-          action={e && { at: e.at, kind: e.kind, dest: stays ? null : e.kind === 'bell' ? [0, 1.5] : e.kind === 'incite' ? at(e.to, R - 0.8) : ['guard', 'mute', 'pi'].includes(e.kind) ? at(e.to, R - 3) : door(e.to), look: house(e.to), bad: e.bad, dest2: e.kind === 'pipe' && e.to2 in index ? door(e.to2) : null, look2: e.to2 in index ? house(e.to2) : null }}
++        <Chibi home={stand(p)} color={PLAYER_COLORS[i % PLAYER_COLORS.length]} night={night} bagAt={room?.muted === p.id ? 0 : effects.find(f => f.kind === 'mute' && f.to === p.id)?.at} lift={p.mod ? 1 : p.mayor && ['vote', 'judge'].includes(room?.phase) ? 0.7 : 0} tossed={room?.exile === p.id} alive={p.mod || p.id === tanner || byId(p.id).alive !== false} party={p.id === tanner} bandage={me?.wounded && p.id === me.id} cheer={me?.role === 'phan_boi' && p.id === me.id && effects.some(f => f.kind === 'wolf')} onClick={click(p.id)}
++          action={e && { at: e.at, kind: e.kind, dest: stays ? null : e.kind === 'bell' ? [0, 1.5] : e.kind === 'incite' ? at(e.to, R - 1.5) : ['guard', 'mute', 'pi'].includes(e.kind) ? at(e.to, R - 3) : door(e.to), look: e.to === e.from ? null : house(e.to), bad: e.bad, dest2: e.kind === 'pipe' && e.to2 in index ? door(e.to2) : null, look2: e.to2 in index ? house(e.to2) : null }}
+           face={target in index ? at(target, inner) : null}
+           role={p.mod ? 'quan_tro' : p.mayor ? 'thi_truong' : night && me ? (p.id === me.id ? me.role : me.mates.includes(p.id) ? (me.role === 'ma_ca_rong' ? me.role : 'soi') : null) : e?.kind === 'shoot' ? 'tho_san' : e?.kind === 'inherit' ? me?.role : p.revealed ? 'hoang_tu' : null} />
+       </group>;
+     })}
+     {effects.map(e => <Effect key={e.key} e={e} a={['shoot', 'soul'].includes(e.kind) ? at(e.from, night ? R - 1.9 : inner) : door(e.from)}
+-      b={e.kind === 'wolf' ? at(e.to, R - 0.72) : ['shoot', 'soul'].includes(e.kind) ? at(e.to, night ? R - 1.9 : inner) : e.kind === 'guard' ? at(e.to, R - 3.8) : ['seer', 'sorc'].includes(e.kind) ? house(e.to) : door(e.to)}
++      b={e.kind === 'wolf' ? at(e.to, R - 1.3) : ['shoot', 'soul'].includes(e.kind) ? at(e.to, night ? R - 1.9 : inner) : e.kind === 'guard' ? at(e.to, R - 3.8) : ['seer', 'sorc'].includes(e.kind) ? house(e.to) : door(e.to)}
+       b2={e.to2 in index ? (['cupid', 'pipe', 'sling'].includes(e.kind) ? door : house)(e.to2) : null} b3={e.to3 in index ? house(e.to3) : null} />)}
+     {votes.map(([a, b]) => { const p = at(a, inner), q = at(b, inner);
+       return <Line key={a} points={[[p[0], 1.6, p[1]], [(p[0] + q[0]) / 2, 3, (p[1] + q[1]) / 2], [q[0], 2.1, q[1]]]} color="#ef233c" lineWidth={3} />; })}
+diff --git a/client/src/bounce.js b/client/src/bounce.js
+new file mode 100644
+index 0000000..10b8289
+--- /dev/null
++++ b/client/src/bounce.js
+@@ -0,0 +1,6 @@
++// Lò xo giảm chấn: giá trị đuổi theo đích và nảy qua lại một chút. zeta càng nhỏ càng nảy.
++export function spring(s, target, dt, freq, zeta) {
++  const w = freq * Math.PI * 2, n = Math.ceil(dt * 120), h = dt / n;
++  for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * zeta * w * s.v) * h; s.x += s.v * h; }
++  return s.x;
++}
+diff --git a/client/src/poses.js b/client/src/poses.js
+new file mode 100644
+index 0000000..04b0398
+--- /dev/null
++++ b/client/src/poses.js
+@@ -0,0 +1,63 @@
++// Tư thế riêng cho từng kỹ năng. Hàm thuần: nhận thời gian, trả về góc khớp.
++// t: giây tính từ lúc ra lệnh; u: giây tính từ lúc nhân vật tới nơi (bắt đầu diễn)
++// arm = [tay trái, tay phải]: x âm = giơ ra trước, z dương = dang ra ngoài
++// lean: cúi (+) / ngửa (-); roll: nghiêng người; turn: xoay người; hop: nhảy; nod, shake: đầu
++const { sin, cos, abs, min, max, exp, PI } = Math;
++const ramp = (v, a, b) => min(1, max(0, (v - a) / (b - a))); // 0→1 khi v đi từ a tới b
++const both = v => [v, v];
++
++// Bắn: tính theo t vì mũi tên rời tay đúng lúc release (khớp delay của Arrow trong Village)
++function aim(t, release) {
++  const draw = ramp(t, release - 0.35, release), kick = t < release ? 0 : exp(-(t - release) * 7);
++  return { arm: [-1.5 + draw * 0.35 - kick * 0.5, -1.57 - kick * 0.7], spread: [-0.45 + draw * 0.3, -0.05], turn: -0.3 * draw * (1 - ramp(t, release, release + 0.25)), lean: -0.08 * draw - 0.3 * kick };
++}
++// Ném: vung tay ra sau rồi quăng, vật rời tay đúng lúc tới nơi (t = run)
++function toss(t, run) {
++  const back = ramp(t, run - 0.5, run - 0.12), fling = ramp(t, run - 0.12, run + 0.1), rest = ramp(t, run + 0.4, run + 0.8);
++  return { arm: [-0.3 * back * (1 - rest), (-2.9 * back * (1 - fling) - 1.3 * fling) * (1 - rest)], spread: [0.25, 0.2 + 0.6 * back * (1 - fling)], turn: (0.5 * back * (1 - fling) - 0.25 * fling) * (1 - rest), lean: (-0.2 * back * (1 - fling) + 0.3 * fling) * (1 - rest) };
++}
++
++// [số giây kể từ lúc ra lệnh mà tư thế còn hiệu lực, hàm tư thế]
++const shots = {
++  shoot: t => aim(t, 0.4),
++  cupid: (t, run) => aim(t, t < run + 0.35 ? run : run + 0.7),
++  sling: (t, run) => aim(t, t < run + 0.35 ? run : run + 0.7),
++  save: toss, poison: toss
++};
++const acts = {
++  // Tu Sĩ: giơ thánh giá lên cao rồi cúi đầu
++  bless: u => ({ arm: [-1.2, -2.9 + sin(u * 3) * 0.1], spread: [-0.3, 0.85], nod: 0.35 * ramp(u, 0.5, 0.9), lean: -0.1 }),
++  // Bà Già: chống lưng, vung gậy xua đuổi
++  hag: u => ({ arm: [0.5, -1.9 + sin(u * 14) * 0.8], spread: [0.5, 0.2], lean: 0.3, shake: sin(u * 14) * 0.25 }),
++  // Kẻ Phá Rối: hai tay khích bác, nhảy chồm chồm
++  incite: u => ({ arm: [-2.2 + sin(u * 12) * 0.7, -2.2 - sin(u * 12) * 0.7], spread: [0.85, 0.85], hop: abs(sin(u * 8)) * 0.45, lean: 0.12 }),
++  // Tiên Tri Chức Năng: đưa tay dò quanh
++  aura: u => ({ arm: both(-1.55), spread: [0.35 + sin(u * 5) * 0.45, 0.35 - sin(u * 5) * 0.45], lean: 0.2, shake: sin(u * 2.5) * 0.3 }),
++  // Tiên Tri Sói: vẽ vòng phép
++  sorc: u => ({ arm: [-1.4 + sin(u * 9) * 0.6, -1.4 + sin(u * 9 + PI / 2) * 0.6], spread: [0.4 + cos(u * 9) * 0.35, 0.4 + cos(u * 9 + PI / 2) * 0.35], lean: -0.15 }),
++  // Nhân Bản: soi gương, nghiêng đầu ngắm
++  mirror: u => ({ arm: [-0.2, -1.5], spread: [0.2, -0.25], roll: sin(u * 4) * 0.12, shake: sin(u * 4) * 0.35 }),
++  // Giáo Chủ: dang hai tay, lắc lư cầu nguyện
++  cult: u => ({ arm: both(-2.3 + sin(u * 3) * 0.2), spread: both(1.1), roll: sin(u * 3.5) * 0.12, nod: -0.3 }),
++  // Pháp Sư Câm: nhấc bao lên rồi chụp xuống
++  mute: u => { const down = ramp(u, 0.45, 0.65); return { arm: both(-2.9 + down * 2), spread: both(1 - down * 0.75), lean: -0.25 + down * 0.6, hop: sin(ramp(u, 0, 0.55) * PI) * 0.8 }; },
++  // Người Rung Chuông: kéo dây chuông luân phiên
++  bell: u => { const s = sin(u * 9); return { arm: [-2.3 + s * 0.6, -2.3 - s * 0.6], spread: both(0.65), roll: s * 0.1, hop: abs(s) * 0.2 }; },
++  // Kẻ Thổi Sáo: nâng sáo, đung đưa theo nhạc
++  pipe: u => ({ arm: [-2 + sin(u * 11) * 0.1, -2 - sin(u * 11) * 0.1], spread: both(-0.45), roll: sin(u * 4) * 0.18, turn: sin(u * 4) * 0.3, hop: abs(sin(u * 4)) * 0.15 }),
++  // Hội Tam Điểm: vẫy chào đồng hội
++  mason: u => ({ arm: [0, -2.7], spread: [0.2, 0.95 + sin(u * 11) * 0.4], nod: max(0, sin(u * 5)) * 0.2 }),
++  // Con Bệnh: ôm bụng, hắt hơi
++  sick: u => ({ arm: both(-0.7), spread: both(-0.5), lean: 0.35 + max(0, sin(u * 7)) * 0.3, roll: sin(u * 5) * 0.12, nod: max(0, sin(u * 7)) * 0.4 }),
++  // Kẻ Say tỉnh rượu: lắc đầu, vươn vai
++  sober: u => ({ arm: both(-2.9 * ramp(u, 0.6, 0.9)), spread: both(0.2 + 0.85 * ramp(u, 0.6, 0.9)), shake: sin(u * 18) * 0.6 * (1 - ramp(u, 0.4, 0.8)), lean: -0.15 * ramp(u, 0.6, 0.9) }),
++  // Nhân Bản nhận vai: mừng rỡ
++  inherit: u => ({ arm: both(-2.7), spread: both(0.95), hop: abs(sin(u * 7)) * 0.7, turn: sin(u * 3.5) * 0.5 })
++};
++
++export const SHOTS = Object.keys(shots);
++// t: giây từ lúc ra lệnh, tl: giây trong chuyến đi hiện tại, run/act: thời lượng chạy và diễn
++export function pose(kind, t, tl, run, act) {
++  if (shots[kind]) return t < run + 1.2 ? shots[kind](t, run) : null;
++  return acts[kind] && tl > run && tl < run + act ? acts[kind](tl - run) : null;
++}
