@@ -56,8 +56,10 @@ function App() {
     });
     // socket.active = đang tự thử lại (vd. Render đang khởi động); false = server từ chối
     socket.on('connect_error', err => setError(socket.active ? 'Đang kết nối máy chủ, có thể mất khoảng 1 phút…' : err.message));
-    const t = setInterval(() => setNow(Date.now()), 500), off = watchUser(setUser);
-    socket.connect();
+    const t = setInterval(() => setNow(Date.now()), 500);
+    // Chờ Firebase khôi phục phiên đăng nhập trước khi mở socket, tránh reconnect nhầm guest ID.
+    const off = watchUser(value => { setUser(value); if (auth) socket.connect(); });
+    if (!auth) socket.connect();
     return () => { socket.removeAllListeners(); socket.disconnect(); clearInterval(t); off(); };
   }, []);
 
