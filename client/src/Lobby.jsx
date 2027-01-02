@@ -35,8 +35,8 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
         <div className="step">{isHost && <button aria-label={`Bớt ${r.name}`} disabled={!v} onClick={() => send('roles', k, v - 1)}>−</button>}<b>{v}</b>{isHost && <button aria-label={`Thêm ${r.name}`} disabled={v >= r.max} onClick={() => send('roles', k, v + 1)}>+</button>}</div>
       </div>; })}</div></div>)}
       <h3>Thời gian (giây)</h3>
-      {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180]].map(([k, label, min, max]) => { const save = e => +e.target.value !== config.times[k] && send('times', k, e.target.value); return <label className="row" key={k}>
-        <span>{label}</span><input type="range" min={min} max={max} step="5" key={config.times[k]} defaultValue={config.times[k]} disabled={!isHost} onInput={e => e.target.nextSibling.value = e.target.value} onPointerUp={save} onKeyUp={save} /><output>{config.times[k]}</output></label>; })}
+      {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180], ['defense', 'Biện minh', 5, 60], ['judge', 'Phán quyết', 5, 30]].map(([k, label, min, max]) => { const current = config.times[k] ?? (k === 'defense' ? 15 : k === 'judge' ? 10 : k === 'night' ? 40 : k === 'discuss' ? 120 : 30); const save = e => +e.target.value !== current && send('times', k, e.target.value); return <label className="row" key={k}>
+        <span>{label}</span><input type="range" min={min} max={max} step="5" key={current} defaultValue={current} disabled={!isHost} onInput={e => e.target.nextSibling.value = e.target.value} onPointerUp={save} onKeyUp={save} /><output>{current}</output></label>; })}
       <label className="row"><span>Hiện vai khi chết</span><input type="checkbox" checked={config.reveal} disabled={!isHost} onChange={e => socket.emit('room:config', { ...config, reveal: e.target.checked })} /></label>
     </section>
   </div>;
