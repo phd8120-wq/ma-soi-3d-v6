@@ -1,11 +1,26 @@
 import { randomInt } from 'node:crypto';
 import { ROLES, WOLVES, fillVillagers } from '../../shared/roles.js';
+
+const encodeState = value => {
+  if (value instanceof Map) return { __gameType: 'Map', value: [...value].map(([k, v]) => [encodeState(k), encodeState(v)]) };
+  if (value instanceof Set) return { __gameType: 'Set', value: [...value].map(encodeState) };
+  if (Array.isArray(value)) return value.map(encodeState);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v !== 'function').map(([k, v]) => [k, encodeState(v)]));
+  return value;
+};
+const decodeState = value => {
+  if (Array.isArray(value)) return value.map(decodeState);
+  if (value && typeof value === 'object' && value.__gameType === 'Map') return new Map(value.value.map(([k, v]) => [decodeState(k), decodeState(v)]));
+  if (value && typeof value === 'object' && value.__gameType === 'Set') return new Set(value.value.map(decodeState));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decodeState(v)]));
+  return value;
+};
 const isWolf = r => WOLVES.includes(r);
 const MIN = Number(process.env.MIN_PLAYERS) || 8;
 const FIRST = ['con_do', 'cupid', 'nhan_ban', 'phan_boi'];
 const STEPS = [...FIRST, 'bao_ve', 'muc_su', 'ba_gia', 'xui_giuc', 'tho_san', 'soi', 'ma_ca_rong', 'hao_quang', 'phu_thuy', 'tien_tri', 'tham_tu', 'phap_su_soi', 'ba_dong', 'phap_su_cam', 'gay_roi', 'thoi_sao', 'giao_chu'];
 
-export function createGame(io, room, rnd = randomInt) {
+export function createGame(io, room, rnd = randomInt, restoredState = null) {
   let g = {};
   const all = () => [...room.players.values()];
   const get = id => room.players.get(id);
@@ -23,7 +38,8 @@ export function createGame(io, room, rnd = randomInt) {
         mod: p.role === 'quan_tro', mayor: p.alive && p.role === 'thi_truong', revealed: g.revealed?.has(p.id),
         role: room.phase === 'ended' || g.revealed?.has(p.id) || (!p.alive && room.config.reveal) ? p.role : undefined }))
     });
-    all().forEach(sendPrivate);
+    all().filter(p => p.online && p.sid).forEach(sendPrivate);
+    room.onChange?.();
   };
   function sendPrivate(p) {
     if (!p.role) return;
@@ -47,7 +63,7 @@ export function createGame(io, room, rnd = randomInt) {
     new Set([...to, ...all().filter(q => q.role === 'quan_tro')]).forEach(p => io.to(p.sid).emit('game:fx', { kind, from, to: target, ...extra }));
   function phase(name, sec, next) {
     clearTimeout(room.timer);
-    room.phase = name; g.next = next; room.endsAt = Date.now() + sec * 1000;
+    room.phase = name; g.next = next; g.timerKey = next?.name || null; room.endsAt = Date.now() + sec * 1000;
     if (next) room.timer = setTimeout(next, sec * 1000);
     sync();
   }
@@ -85,10 +101,10 @@ export function createGame(io, room, rnd = randomInt) {
       const pack = actors();
       if (g.victims.length) for (let i = 0; i < Math.max(pack.length, g.victims.length); i++)
         fx(dark(), 'wolf', pack[i % pack.length].id, g.victims[i % g.victims.length]);
-      g.done = true; g.next = nextStep; clearTimeout(room.timer); room.timer = setTimeout(nextStep, 5000);
+      g.done = true; g.next = nextStep; g.timerKey = 'nextStep'; clearTimeout(room.timer); room.endsAt = Date.now() + 5000; room.timer = setTimeout(nextStep, 5000); room.onChange?.();
     } else nextStep();
   }
-  const finish = (ms = 4500) => { g.done = true; g.next = nextStep; clearTimeout(room.timer); room.timer = setTimeout(nextStep, ms); };
+  const finish = (ms = 4500) => { g.done = true; g.next = nextStep; g.timerKey = 'nextStep'; clearTimeout(room.timer); room.endsAt = Date.now() + ms; room.timer = setTimeout(nextStep, ms); sync(); };
 
   function act(id, a = {}) {
     const me = get(id), t = get(a.target), t2 = get(a.target2);
@@ -100,8 +116,8 @@ export function createGame(io, room, rnd = randomInt) {
     }
     if (room.phase === 'hunter') {
       if (id !== g.hunter || !t?.alive) return;
-      g.hunter = null; fx(all(), 'shoot', id, t.id); kill(t.id);
-      g.next = () => settle(g.after); clearTimeout(room.timer); room.timer = setTimeout(g.next, 3500); return;
+      fx(all(), 'shoot', id, t.id); kill(t.id);
+      g.next = finishHunter; g.timerKey = 'finishHunter'; clearTimeout(room.timer); room.endsAt = Date.now() + 3500; room.timer = setTimeout(g.next, 3500); room.onChange?.(); return;
     }
     if (g.done || !actors().includes(me)) return;
     const s = g.step;
@@ -183,13 +199,16 @@ export function createGame(io, room, rnd = randomInt) {
   }
   const end = w => { room.winner = w; g.step = null; phase('ended', 0); };
   function settle(next) {
+    g.afterKey = next === night ? 'night' : 'day';
     if (g.hunters.length) {
-      g.hunter = g.hunters.shift(); g.after = next; g.step = null;
-      return phase('hunter', 20, () => { g.hunter = null; settle(next); });
+      g.hunter = g.hunters.shift(); g.step = null;
+      return phase('hunter', 20, finishHunter);
     }
     const w = winner();
     w ? end(w) : next();
   }
+  function finishHunter() { g.hunter = null; settle(g.afterKey === 'night' ? night : enterDay); }
+  function enterDay() { g.step = null; phase('day', room.config.times.discuss, voting); }
   function dawn() {
     const bless = v => { const b = v?.blessed; if (b) v.blessed = false; return b; };
     for (const id of g.victims) {
@@ -204,7 +223,7 @@ export function createGame(io, room, rnd = randomInt) {
     if (g.vamp && g.vamp !== g.guard && !bless(get(g.vamp))) g.doom.push(g.vamp);
     if (g.curse) kill(g.curse);
     if (room.day === 1) all().filter(p => p.role === 'hon_ma').forEach(p => kill(p.id));
-    settle(() => { g.step = null; phase('day', room.config.times.discuss, voting); });
+    settle(enterDay);
   }
   const voting = () => { room.votes.clear(); phase('vote', room.config.times.vote, tallyVotes); };
   function tallyVotes() {
@@ -245,7 +264,9 @@ export function createGame(io, room, rnd = randomInt) {
       for (const [v, live] of g.judge.get(target)) score += (live ? -1 : 1) * (get(v).role === 'thi_truong' && !g.powerless ? 2 : 1);
       return score > 0;
     });
-    phase('verdict', 5, () => {
+    phase('verdict', 5, resolveVerdict);
+  }
+  function resolveVerdict() {
       for (const id of g.lynched) {
         const out = get(id);
         if (!out?.alive) continue;
@@ -255,7 +276,6 @@ export function createGame(io, room, rnd = randomInt) {
         kill(id);
       }
       settle(dusk);
-    });
   }
   function dusk() { g.doom.splice(0).forEach(kill); settle(night); }
   function vote(id, target) {
@@ -287,7 +307,7 @@ export function createGame(io, room, rnd = randomInt) {
     const deck = Object.entries(cfg).flatMap(([k, v]) => Array(v).fill(k)), wolves = deck.filter(isWolf).length, evil = deck.filter(r => ROLES[r].team === 'soi').length;
     if (!fixed && n < MIN) return `Cần ít nhất ${MIN} người`;
     if (!fixed && deck.length !== n) return 'Số lá đặc biệt nhiều hơn số người';
-    if (!fixed && cfg.dan_lang > 12) return 'Tối đa 12 Dân Làng, hãy thêm lá chức năng';
+    if (!fixed && cfg.dan_lang > 15) return 'Tối đa 15 Dân Làng';
     if (!fixed && (!wolves || evil * 2 >= n - deck.filter(r => r === 'quan_tro').length)) return 'Cần ít nhất 1 Sói và Sói phải ít hơn một nửa';
     for (let i = n - 1; i > 0; i--) { const j = rnd(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     if (fixed) deck.splice(0, deck.length, ...fixed);
@@ -296,5 +316,23 @@ export function createGame(io, room, rnd = randomInt) {
     g = { lovers: null, lastGuard: null, charmed: new Set(), cult: new Set(), revealed: new Set(), hunters: [], doom: [], board: '', sick: false, pins: new Map() };
     room.day = 0; room.winner = null; night();
   }
-  return { sync, sendPrivate, start, vote, judge, act, chat, peek: () => g };
+
+  function snapshot() { return encodeState(g); }
+  function restore(saved) {
+    g = decodeState(saved || {});
+    const fallback = {
+      night: 'endStep', day: 'voting', vote: 'tallyVotes', chosen: 'beginDefense',
+      defense: 'beginJudge', judge: 'execute', verdict: 'resolveVerdict', hunter: 'finishHunter'
+    };
+    const callbacks = { endStep, nextStep, finishHunter, voting, tallyVotes, beginDefense, beginJudge, execute, resolveVerdict };
+    const key = g.timerKey || fallback[room.phase];
+    const next = callbacks[key];
+    g.next = next || null;
+    if (next && room.phase !== 'ended') {
+      const remaining = Math.max(0, (room.endsAt || Date.now()) - Date.now());
+      room.timer = setTimeout(next, remaining);
+    }
+  }
+  if (restoredState) restore(restoredState);
+  return { sync, sendPrivate, start, vote, judge, act, chat, peek: () => g, snapshot };
 }
