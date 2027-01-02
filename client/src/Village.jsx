@@ -275,6 +275,32 @@ function Effect({ e, a, b, b2, b3 }) {
   </group>;
 }
 
+// Bộ đo chạy ngay trong render loop của Three.js; chỉ bật khi URL có ?perf=1.
+function FrameStats({ enabled, players }) {
+  const [sample, setSample] = useState(null);
+  const elapsed = useRef(0), frames = useRef([]);
+  const gl = useThree(state => state.gl);
+  useFrame((_, delta) => {
+    if (!enabled) return;
+    frames.current.push(Math.min(delta, 0.25) * 1000);
+    elapsed.current += delta;
+    if (elapsed.current < 1) return;
+    const sorted = [...frames.current].sort((a, b) => a - b);
+    const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0;
+    setSample({ fps: frames.current.length / elapsed.current, p95, calls: gl.info.render.calls, triangles: gl.info.render.triangles });
+    frames.current = []; elapsed.current = 0;
+  });
+  if (!enabled || !sample) return null;
+  return <Html fullscreen zIndexRange={[100, 0]}>
+    <div className="perf-hud" aria-live="off">
+      <b>PERF · {players} nhân vật</b>
+      <span>{sample.fps.toFixed(1)} FPS</span>
+      <span>Frame p95: {sample.p95.toFixed(1)} ms</span>
+      <span>Draw calls: {sample.calls} · Triangles: {sample.triangles.toLocaleString('vi-VN')}</span>
+    </div>
+  </Html>;
+}
+
 // bay camera tới nhà mình khi đến lượt, sau 1,5 giây trả quyền xoay lại
 function CameraRig({ focus }) {
   const { camera, controls } = useThree(), until = useRef(0);
@@ -297,12 +323,13 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const spacingRadius = n <= 1 ? 4.25 : minPlayerGap / (2 * Math.sin(Math.PI / n));
   const standRadius = Math.max(4.25, spacingRadius);
   const inner = standRadius, R = standRadius + 2.8; // tách vòng đứng ban ngày, vòng cửa lều ban đêm và vòng lều ngoài cùng
-  const index = Object.fromEntries(players.map((p, i) => [p.id, i]));
+  const index = useMemo(() => Object.fromEntries(players.map((p, i) => [p.id, i])), [players]);
+  const playerById = useMemo(() => new Map(players.map(p => [p.id, p])), [players]);
   const at = (id, r) => { const a = index[id] / n * Math.PI * 2; return [Math.sin(a) * r, Math.cos(a) * r]; };
   const house = id => at(id, R), door = id => at(id, R - 1.9);
   const moderator = players.find(p => p.mod);
   const stand = p => night ? door(p.id) : at(p.id, inner); // mọi ghế, gồm cả Quản Trò, luôn nằm trên một vòng
-  const byId = id => players.find(p => p.id === id);
+  const byId = id => playerById.get(id);
   const votes = Object.entries(room?.votes || {}).filter(([a, b]) => a in index && b in index);
   const effects = fx.filter(e => e.from in index && e.to in index);
   // kết quả của Thám Tử: đổi cả bầu trời trong vài giây
@@ -317,7 +344,9 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const tanner = room?.winner === 'chan_doi' && room.phase === 'ended' ? players.find(p => p.role === 'chan_doi' && room.lynched?.includes(p.id))?.id : null;
   const mode = sky || (night ? 'night' : ['vote', 'chosen', 'defense', 'judge', 'verdict'].includes(room?.phase) ? 'dusk' : 'day');
 
-  return <Canvas shadows="soft" gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }} dpr={[1, 1.5]} camera={{ position: [0, Math.max(22, R * 1.85), Math.max(26, R * 2.6)], fov: 40 }}>
+  const perfEnabled = new URLSearchParams(location.search).get('perf') === '1';
+  // 30 người: tắt shadow-map nhiều pass và giới hạn pixel ratio để giữ GPU budget.
+  return <Canvas shadows={n <= 12 ? 'soft' : false} gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }} dpr={n <= 12 ? [1, 1.5] : [0.85, 1.25]} camera={{ position: [0, Math.max(22, R * 1.85), Math.max(26, R * 2.6)], fov: 40 }}>
     <AmazonEnvironment mode={mode} R={R} />
     <Campfire mode={mode} reach={R} />
     {tanner && <Fireworks />}
@@ -357,5 +386,6 @@ export default function Village({ players, night, me, room, fx, onPick }) {
       return <Html key={id} center position={[q[0] * 1.09, 3.15, q[1] * 1.09]} zIndexRange={[6, 0]}><div className="sign">{votes.filter(v => v[1] === id).length} phiếu</div></Html>; })}
     <OrbitControls makeDefault enableDamping dampingFactor={0.085} rotateSpeed={0.58} zoomSpeed={0.78} enablePan={false} minPolarAngle={0.48} maxPolarAngle={1.24} minDistance={8} maxDistance={Math.max(46, R * 3.2)} />
     <CameraRig focus={me?.turn && night ? door(me.id) : null} />
+    <FrameStats enabled={perfEnabled} players={players.length} />
   </Canvas>;
 }
