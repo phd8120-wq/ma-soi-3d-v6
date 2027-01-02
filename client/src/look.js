@@ -5,6 +5,24 @@ export const PLAYER_COLORS = ['#ef3b4a', '#2f7df6', '#ffc61a', '#9b4dff', '#ff7a
   '#c81e78', '#f2f2f2', '#4b4ad9', '#ff8f7a', '#0f8a6a', '#d9a5ff', '#a8202f', '#ffee8a', '#1c4f9c', '#7fe8c4',
   '#4a4f5c', '#d4a96a', '#ff3df2', '#6b8e23', '#9fd4ff', '#ffb347', '#6a2c91', '#007f99', '#1f9d2f', '#9aa6b8'];
 
+
+// Các model GLB có sẵn trong public/models. Dùng cùng một danh sách cho sảnh và trận đấu.
+export const CHARACTER_MODELS = [
+  ['mr_stumble', 'Mr Stumble'], ['ninja', 'Ninja'], ['samurai', 'Samurai'], ['soldier', 'Soldier'],
+  ['wizard', 'Wizard'], ['tourist', 'Tourist'], ['snow', 'Snow'], ['astronaut', 'Astronaut'],
+  ['farmer', 'Farmer'], ['miner', 'Miner'], ['police', 'Police'], ['fire_fighter', 'Fire Fighter'],
+  ['dr_egg', 'Dr Egg'], ['elf', 'Elf'], ['banana_guy', 'Banana Guy'], ['pinegator', 'Pinegator'],
+  ['yeti', 'Yeti'], ['monster', 'Monster'], ['panda', 'Panda'], ['mummy', 'Mummy'],
+  ['skeleton', 'Skeleton'], ['queen', 'Queen'], ['king', 'King'], ['capt_goldheart', 'Captain Goldheart'],
+  ['chicken', 'Chicken'], ['baby_chicken', 'Baby Chicken'], ['willy_penguin_stumble_guys', 'Willy Penguin'],
+  ['lionel_pessi', 'Lionel Pessi'], ['luis_baller', 'Luis Baller'], ['oliver_kaan', 'Oliver Kaan'],
+  ['kiara', 'Kiara'], ['punk', 'Punk'], ['silver_fox', 'Silver Fox'],
+  ['warrior_stumble_guys__like', 'Warrior'], ['zoro_stumble_guys', 'Zoro'],
+  ['stumble_guys_mercado_livre_csm_ai', 'Mercado Livre']
+].map(([id, name]) => ({ id, name }));
+export const DEFAULT_CHARACTER = 'mr_stumble';
+export const isCharacterModel = id => CHARACTER_MODELS.some(model => model.id === id);
+
 // ai đã chọn thì giữ màu đã chọn; người chưa chọn nhận màu còn trống trong bảng
 export function colorsOf(players) {
   const used = new Set(players.map(p => p.color).filter(Boolean));
@@ -55,7 +73,8 @@ export async function compressImage(file) {
 }
 
 const load = () => { try { return JSON.parse(localStorage.getItem('look')); } catch { return null; } };
-let look = { color: null, avatar: null, ...load() };
+let look = { color: null, avatar: null, character: DEFAULT_CHARACTER, ...load() };
+if (look.character !== 'procedural' && !isCharacterModel(look.character)) look.character = DEFAULT_CHARACTER;
 export const getLook = () => look;
 export function saveLook(patch) {
   look = { ...look, ...patch };

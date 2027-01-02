@@ -1,9 +1,12 @@
-import { useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF, useAnimations } from '@react-three/drei';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
 import { spring } from './bounce.js';
+import { attachCharacterRig } from './riggedGlb.js';
 import { WOLVES } from '../../shared/roles.js';
 const { clamp } = THREE.MathUtils;
 export const Mat = ({ c, glow, o = 1 }) => <meshStandardMaterial color={c} emissive={glow ? c : '#000'} emissiveIntensity={glow ? 1.4 : 0} transparent={o < 1} opacity={o} />;
@@ -140,7 +143,7 @@ Object.assign(LOOK, {
 // Nhân vật được dựng bằng rig procedural hữu cơ; tài nguyên GLB vẫn nằm trong public/models để dùng ở màn chọn nhân vật.
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
+function ProceduralChibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
   const root = useRef(), shade = useRef(), body = useRef(), spine = useRef(), neck = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef();
   const arms = useRef([]), elbows = useRef([]), legs = useRef([]), knees = useRef([]), feet = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
@@ -348,4 +351,260 @@ export function Chibi({ home, action, face, color, role, characterModel, alive, 
       </group>
     </group>
   </group>;
+}
+
+// ----- GLB avatar: mỗi người chơi có một clone độc lập, giữ animation mixer riêng -----
+const ROLE_CLIPS = {
+  tien_tri: 'cast', tien_tri_tap_su: 'cast', bao_ve: 'block', phu_thuy: 'cast',
+  cupid: 'cast', tho_san: 'attack', muc_su: 'cast', ba_gia: 'cast',
+  giao_chu: 'cast', phap_su_soi: 'cast', ma_ca_rong: 'attack', soi: 'attack',
+  soi_con: 'attack', soi_don: 'attack', soi_trum: 'attack', hoang_tu: 'victory',
+  thi_truong: 'victory', chan_doi: 'fall', thoi_sao: 'skill', tham_tu: 'skill', ba_dong: 'skill',
+  say_ruou: 'idle', luc_si: 'victory', hoa_binh: 'victory', quan_tro: 'idle'
+};
+function RoleAccessory({ role, color }) {
+  const gold = '#ffd166';
+  if (!role) return null;
+  if (role === 'hoang_tu') return <group position={[0, 1.92, 0]}>
+    {[-0.22, 0, 0.22].map(x => <mesh key={x} position={[x, 0.08, 0]} rotation-z={x * -1.5}><coneGeometry args={[0.085, 0.3, 5]} /><meshStandardMaterial color={gold} metalness={0.55} roughness={0.28} /></mesh>)}
+    <mesh position-y={-0.015}><torusGeometry args={[0.25, 0.045, 8, 24]} /><meshStandardMaterial color={gold} metalness={0.6} /></mesh>
+  </group>;
+  if (role === 'bao_ve') return <mesh position={[0.48, 1.0, 0.18]} rotation-y={-0.28} scale={[0.34, 0.43, 0.12]}>
+    <dodecahedronGeometry args={[1, 0]} /><meshPhysicalMaterial color="#4b91c8" metalness={0.5} roughness={0.3} clearcoat={0.5} />
+  </mesh>;
+  if (role === 'cupid') return <group position={[0, 1.25, -0.42]}>
+    <mesh scale={[0.18, 0.18, 0.09]} position={[-0.09, 0.08, 0]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#ff6b9a" emissive="#b51f55" emissiveIntensity={0.5} /></mesh>
+    <mesh scale={[0.18, 0.18, 0.09]} position={[0.09, 0.08, 0]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#ff6b9a" emissive="#b51f55" emissiveIntensity={0.5} /></mesh>
+    <mesh position-y={-0.08} rotation-z={Math.PI}><coneGeometry args={[0.19, 0.29, 3]} /><meshStandardMaterial color="#ff6b9a" /></mesh>
+  </group>;
+  if (['tien_tri','tien_tri_tap_su','hao_quang','phap_su_soi'].includes(role)) return <group position={[0, 1.95, 0]}>
+    <mesh><octahedronGeometry args={[0.16, 0]} /><meshStandardMaterial color={role === 'phap_su_soi' ? '#ba4dff' : '#72e7ff'} emissive={role === 'phap_su_soi' ? '#8b22d0' : '#35c8ff'} emissiveIntensity={1.2} metalness={0.25} roughness={0.2} /></mesh>
+    <mesh rotation-x={Math.PI / 2}><torusGeometry args={[0.28, 0.025, 6, 24]} /><meshStandardMaterial color={color || '#72e7ff'} emissive={color || '#72e7ff'} emissiveIntensity={0.45} /></mesh>
+  </group>;
+  if (['soi','soi_con','soi_don','soi_trum','soi_nguyen'].includes(role)) return <group position={[0, 1.82, -0.02]}>
+    {[-1, 1].map(x => <mesh key={x} position={[x * 0.19, 0.08, 0]} rotation-z={-x * 0.38}><coneGeometry args={[0.12, 0.34, 6]} /><meshStandardMaterial color="#53566a" roughness={0.8} /></mesh>)}
+    <mesh position-y={-0.13}><torusGeometry args={[0.32, 0.025, 6, 24]} /><meshStandardMaterial color="#a51e39" emissive="#77132c" emissiveIntensity={0.4} /></mesh>
+  </group>;
+  if (role === 'phap_su_cam') return <group position={[0, 1.38, 0.02]}>
+    <mesh scale={[0.42, 0.48, 0.4]}><sphereGeometry args={[1, 18, 14]} /><meshPhysicalMaterial color="#765b43" roughness={0.92} /></mesh>
+    <mesh position-y={-0.2} scale={[0.44, 0.09, 0.42]}><torusGeometry args={[1, 0.1, 8, 20]} /><meshStandardMaterial color="#392a20" /></mesh>
+    <mesh position={[0, -0.44, 0.18]} rotation-x={0.18}><torusGeometry args={[0.12, 0.025, 6, 16]} /><meshStandardMaterial color={gold} /></mesh>
+  </group>;
+  if (role === 'tho_san') return <group position={[0.48, 1.02, 0.12]} rotation-z={-0.12}>
+    <mesh rotation-z={Math.PI / 2}><torusGeometry args={[0.36, 0.045, 8, 28, Math.PI]} /><meshStandardMaterial color="#8b5e34" /></mesh>
+    <mesh position-x={-0.35}><sphereGeometry args={[0.055, 10, 8]} /><meshStandardMaterial color={gold} /></mesh>
+    <mesh position={[0, -0.24, 0]}><boxGeometry args={[0.1, 0.5, 0.08]} /><meshStandardMaterial color="#76502d" /></mesh>
+    <mesh position={[0, -0.28, 0.08]}><boxGeometry args={[0.62, 0.06, 0.07]} /><meshStandardMaterial color="#b7c0ca" metalness={0.5} /></mesh>
+  </group>;
+  if (role === 'ba_gia') return <group position={[0.48, 0.75, 0.1]}>
+    <mesh rotation-z={0.08}><cylinderGeometry args={[0.035, 0.05, 0.95, 8]} /><meshStandardMaterial color="#76502d" /></mesh>
+    <mesh position-y={0.48}><torusGeometry args={[0.11, 0.04, 7, 16, Math.PI]} /><meshStandardMaterial color="#b7c0ca" metalness={0.5} /></mesh>
+  </group>;
+  if (role === 'thi_truong') return <group position={[0, 1.18, 0.34]}>
+    <mesh><torusGeometry args={[0.22, 0.055, 8, 24]} /><meshStandardMaterial color={gold} metalness={0.55} /></mesh>
+    <mesh position-y={-0.22}><dodecahedronGeometry args={[0.11]} /><meshStandardMaterial color="#f4c95d" metalness={0.55} /></mesh>
+  </group>;
+  if (role === 'tam_diem') return <group position={[0, 1.55, -0.32]}>
+    <mesh><torusGeometry args={[0.26, 0.035, 6, 3]} /><meshStandardMaterial color="#e63946" emissive="#8f1822" emissiveIntensity={0.35} /></mesh>
+    <mesh><octahedronGeometry args={[0.09]} /><meshStandardMaterial color={gold} emissive={gold} emissiveIntensity={0.4} /></mesh>
+  </group>;
+  if (role === 'gay_roi') return <group position={[0.5, 0.72, 0.1]}>
+    <mesh><torusGeometry args={[0.13, 0.04, 8, 20]} /><meshStandardMaterial color={gold} metalness={0.6} /></mesh>
+    <mesh position-y={-0.17}><cylinderGeometry args={[0.035, 0.055, 0.23, 8]} /><meshStandardMaterial color="#b77b35" metalness={0.35} /></mesh>
+  </group>;
+  if (role === 'nhan_ban') return <group position={[0.48, 1.1, 0.16]}>
+    <mesh><boxGeometry args={[0.34, 0.52, 0.06]} /><meshPhysicalMaterial color="#9bd4e7" metalness={0.75} roughness={0.2} clearcoat={0.8} /></mesh>
+    <mesh position-z={0.045}><boxGeometry args={[0.42, 0.6, 0.045]} /><meshStandardMaterial color="#b88645" metalness={0.5} /></mesh>
+  </group>;
+  if (role === 'phan_boi') return <group position={[0.48, 0.92, 0.12]} rotation-z={-0.3}>
+    <mesh><boxGeometry args={[0.08, 0.52, 0.055]} /><meshStandardMaterial color="#b9c1cc" metalness={0.8} roughness={0.22} /></mesh>
+    <mesh position-y={-0.28}><boxGeometry args={[0.3, 0.07, 0.08]} /><meshStandardMaterial color="#5b3420" /></mesh>
+  </group>;
+  if (['ma_ca_rong'].includes(role)) return <group position={[0, 1.04, -0.32]}>
+    <mesh scale={[0.54, 0.7, 0.08]}><sphereGeometry args={[1, 14, 12]} /><meshStandardMaterial color="#4a101d" side={THREE.DoubleSide} roughness={0.72} /></mesh>
+    {[-1, 1].map(x => <mesh key={x} position={[x * 0.2, 0.28, 0.08]} rotation-z={-x * 0.4}><coneGeometry args={[0.045, 0.18, 5]} /><meshStandardMaterial color="#f4e7db" /></mesh>)}
+  </group>;
+  if (['phu_thuy','muc_su','giao_chu'].includes(role)) return <group position={[0.5, 0.7, 0.1]}>
+    <mesh rotation-z={0.12}><cylinderGeometry args={[0.035, 0.045, 0.9, 8]} /><meshStandardMaterial color="#76502f" /></mesh>
+    <mesh position-y={0.46}><octahedronGeometry args={[0.14]} /><meshStandardMaterial color={role === 'giao_chu' ? gold : '#9b5de5'} emissive={role === 'giao_chu' ? gold : '#6f2dbd'} emissiveIntensity={0.7} /></mesh>
+  </group>;
+  if (role === 'tham_tu') return <group position={[0.47, 1.15, 0.17]}>
+    <mesh rotation-z={-0.35}><torusGeometry args={[0.19, 0.035, 8, 20]} /><meshPhysicalMaterial color="#d5e6ef" metalness={0.72} roughness={0.2} /></mesh>
+    <mesh position={[0.12, -0.18, 0]} rotation-z={-0.55}><cylinderGeometry args={[0.025, 0.025, 0.28, 8]} /><meshStandardMaterial color="#8b5e34" /></mesh>
+  </group>;
+  if (role === 'luc_si') return <group position={[0.47, 0.95, 0.13]} rotation-z={-0.3}>
+    <mesh><cylinderGeometry args={[0.035, 0.035, 0.48, 10]} /><meshStandardMaterial color="#b8c4ce" metalness={0.7} roughness={0.3} /></mesh>
+    {[-1, 1].map(x => <mesh key={x} position={[x * 0.26, 0, 0]}><sphereGeometry args={[0.13, 10, 8]} /><meshStandardMaterial color="#8c9aa8" metalness={0.65} /></mesh>)}
+  </group>;
+  if (role === 'say_ruou') return <group position={[0.48, 0.82, 0.13]} rotation-z={-0.18}>
+    <mesh><cylinderGeometry args={[0.09, 0.12, 0.34, 10]} /><meshPhysicalMaterial color="#8f3d35" roughness={0.35} clearcoat={0.25} /></mesh>
+    <mesh position-y={0.21}><cylinderGeometry args={[0.045, 0.055, 0.12, 8]} /><meshStandardMaterial color="#8b5e34" /></mesh>
+    <mesh position-y={0.01}><boxGeometry args={[0.12, 0.11, 0.015]} /><meshStandardMaterial color="#e8d8ad" /></mesh>
+  </group>;
+  if (role === 'con_benh') return <group position={[0.36, 1.32, 0.14]}>
+    {[[-0.12,0,0],[0.1,0.08,0.02],[0,-0.13,0.04]].map((p,i) => <mesh key={i} position={p} scale={0.08 + i*0.025}><sphereGeometry args={[1, 10, 8]} /><meshPhysicalMaterial color="#71c85a" emissive="#2b8c31" emissiveIntensity={0.35} transparent opacity={0.85} roughness={0.26} /></mesh>)}
+  </group>;
+  if (role === 'hon_ma') return <group position={[0, 1.02, 0]}>
+    <mesh scale={[0.62, 0.88, 0.56]}><sphereGeometry args={[1, 16, 12]} /><meshPhysicalMaterial color="#9cecff" emissive="#36bfe5" emissiveIntensity={0.3} transparent opacity={0.18} roughness={0.2} depthWrite={false} /></mesh>
+    <mesh position-y={0.55}><torusGeometry args={[0.38, 0.025, 6, 28]} /><meshStandardMaterial color="#b8f6ff" emissive="#6de2ff" emissiveIntensity={0.55} /></mesh>
+  </group>;
+  if (role === 'hoa_binh') return <group position={[0, 1.65, -0.12]}>
+    {[-1,1].map(x => <group key={x} position-x={x*0.18} rotation-z={-x*0.42}>
+      <mesh><cylinderGeometry args={[0.018,0.018,0.48,6]} /><meshStandardMaterial color="#8aa36b" /></mesh>
+      {[-0.12,0.02,0.14].map(y => <mesh key={y} position={[x*0.08,y,0]} rotation-z={-x*0.55}><sphereGeometry args={[0.075,10,8]} /><meshStandardMaterial color="#b9d69a" /></mesh>)}
+    </group>)}
+  </group>;
+  if (role === 'con_do') return <group position={[0.48, 0.83, 0.12]} rotation-z={-0.48}>
+    <mesh><cylinderGeometry args={[0.045,0.05,0.72,8]} /><meshStandardMaterial color="#80522e" /></mesh>
+    <mesh position-y={0.34}><torusGeometry args={[0.13,0.035,6,16,Math.PI]} /><meshStandardMaterial color="#9ca3af" metalness={0.55} /></mesh>
+  </group>;
+  if (role === 'xui_giuc') return <group position={[0.45, 1.06, 0.14]} rotation={[0.25,0.4,0.2]}>
+    <mesh><dodecahedronGeometry args={[0.17,0]} /><meshPhysicalMaterial color="#f4c95d" metalness={0.48} roughness={0.26} /></mesh>
+    {[[0,0.18,0],[-0.14,-0.05,0.12],[0.14,-0.05,-0.1]].map((p,i)=><mesh key={i} position={p}><sphereGeometry args={[0.025,8,8]} /><meshStandardMaterial color="#493326" /></mesh>)}
+  </group>;
+  if (role === 'lai_soi' || role === 'soi_nguyen') return <group position={[0, 1.82, -0.02]}>
+    <mesh position={[0.2,0.05,0]} rotation-z={-0.35}><coneGeometry args={[0.13,0.36,6]} /><meshStandardMaterial color={role === 'lai_soi' ? '#7b8794' : '#4d365f'} /></mesh>
+    <mesh position={[-0.2,0.05,0]} rotation-z={0.35}><coneGeometry args={[0.13,0.36,6]} /><meshStandardMaterial color="#53566a" /></mesh>
+    {role === 'soi_nguyen' && <mesh position-y={-0.25}><torusGeometry args={[0.33,0.035,6,24]} /><meshStandardMaterial color="#9d4edd" emissive="#6b21a8" emissiveIntensity={0.45} /></mesh>}
+  </group>;
+  if (role === 'chan_doi') return <group position={[0, 1.38, 0.28]}>
+    <mesh rotation-z={0.4}><boxGeometry args={[0.08,0.46,0.07]} /><meshStandardMaterial color="#4b3038" /></mesh>
+    <mesh rotation-z={-0.4}><boxGeometry args={[0.08,0.46,0.07]} /><meshStandardMaterial color="#4b3038" /></mesh>
+    <mesh><sphereGeometry args={[0.09,10,8]} /><meshStandardMaterial color="#b9a6a6" /></mesh>
+  </group>;
+  if (role === 'thoi_sao') return <group position={[0.48, 1.05, 0.13]} rotation-z={-0.55}>
+    <mesh><cylinderGeometry args={[0.035,0.035,0.72,8]} /><meshStandardMaterial color="#9c6b3f" roughness={0.55} /></mesh>
+    {[-0.18,-0.03,0.12,0.24].map(y=><mesh key={y} position={[0.045,y,0.02]}><sphereGeometry args={[0.018,6,6]} /><meshStandardMaterial color="#241b16" /></mesh>)}
+  </group>;
+  if (role === 'ba_dong') return <group position={[0.48, 1.02, 0.1]}>
+    <mesh scale={[0.22,0.18,0.18]}><sphereGeometry args={[1,12,10]} /><meshPhysicalMaterial color="#5f2d91" emissive="#612c91" emissiveIntensity={0.7} roughness={0.16} clearcoat={0.8} /></mesh>
+    <mesh position-y={-0.15}><cylinderGeometry args={[0.14,0.18,0.08,10]} /><meshStandardMaterial color="#c69b54" metalness={0.55} /></mesh>
+  </group>;
+  if (role === 'quan_tro') return <group position={[0, 1.95, 0]}>
+    <mesh rotation-y={Math.PI/2}><cylinderGeometry args={[0.3,0.24,0.14,8]} /><meshStandardMaterial color="#29364d" /></mesh>
+    <mesh position-y={0.08}><torusGeometry args={[0.22,0.035,6,20]} /><meshStandardMaterial color="#f2c14e" metalness={0.6} /></mesh>
+    <mesh position-y={0.18}><sphereGeometry args={[0.065,8,8]} /><meshStandardMaterial color="#f2c14e" emissive="#f2c14e" emissiveIntensity={0.25} /></mesh>
+  </group>;
+  if (role === 'gia_lang') return <group position={[0.48, 0.78, 0.1]}>
+    <mesh><cylinderGeometry args={[0.035,0.045,0.92,8]} /><meshStandardMaterial color="#76502d" /></mesh>
+    <mesh position={[0,0.48,0]}><torusGeometry args={[0.13,0.03,6,16]} /><meshStandardMaterial color="#b7c0ca" metalness={0.55} /></mesh>
+  </group>;
+  return <group position={[0, 1.05, 0]}>
+    <mesh><torusGeometry args={[0.43, 0.035, 6, 28]} /><meshStandardMaterial color={color || gold} emissive={color || gold} emissiveIntensity={0.28} /></mesh>
+  </group>;
+}
+function GLBChibi({ home, action, face, color, role, characterModel, alive, party, hitAt, bagAt, tossed, lift = 0, onClick }) {
+  const { scene, animations } = useGLTF('/models/' + characterModel + '.glb');
+  const rigged = useMemo(() => {
+    const object = cloneSkeleton(scene);
+    object.traverse(node => {
+      if (!node.isMesh) return;
+      node.castShadow = true; node.receiveShadow = true;
+      // Clone chỉ node/skeleton; giữ geometry/material dùng chung để tiết kiệm VRAM ở 30 người.
+    });
+    const box = new THREE.Box3().setFromObject(object);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const scale = 1.82 / Math.max(size.y, 0.001);
+    object.scale.multiplyScalar(scale);
+    object.position.x -= center.x * scale;
+    object.position.y -= box.min.y * scale;
+    object.position.z -= center.z * scale;
+    const rig = attachCharacterRig(object, role);
+    return { object, clips: rig.clips };
+  }, [scene, role]);
+  const model = rigged.object;
+  const root = useRef(), modelRoot = useRef();
+  const generatedAnimations = useMemo(() => [...animations, ...rigged.clips], [animations, rigged]);
+  const { actions, names } = useAnimations(generatedAnimations, modelRoot);
+  const motion = useRef({ actionAt: null, from: [...home], to: [...home], start: 0, state: 'Idle', deadAt: null, hitAt: null, hitUntil: 0 });
+  const [animState, setAnimState] = useState('Idle');
+  useFrame(({ clock }, delta) => {
+    const g = root.current;
+    if (!g) return;
+    const now = clock.elapsedTime;
+    const m = motion.current;
+    if (hitAt != null && m.hitAt !== hitAt) { m.hitAt = hitAt; m.hitUntil = now + 0.48; }
+    const t = action ? Math.max(0, (performance.now() - action.at) / 1000) : 999;
+    const travelDistance = action?.dest ? Math.hypot(action.dest[0] - home[0], action.dest[1] - home[1]) : 0;
+    const moving = !!(action?.dest && t < RUN);
+    const atTarget = !!(action?.dest && t < RUN + ACT);
+    const desired = atTarget ? action.dest : home;
+    if (m.actionAt !== (action?.at ?? null) || Math.hypot(m.to[0] - desired[0], m.to[1] - desired[1]) > 0.05) {
+      m.actionAt = action?.at ?? null;
+      m.from = [g.position.x, g.position.z]; m.to = [...desired]; m.start = now;
+    }
+    const progress = clamp((now - m.start) / RUN, 0, 1), eased = progress * progress * (3 - 2 * progress);
+    g.position.x = m.from[0] + (m.to[0] - m.from[0]) * eased;
+    g.position.z = m.from[1] + (m.to[1] - m.from[1]) * eased;
+    const look = moving ? desired : face || action?.look || [0, 0];
+    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z);
+    g.rotation.y = THREE.MathUtils.damp(g.rotation.y, yaw, 5.5, Math.min(delta, 0.05));
+    let state = 'Idle';
+    if (!alive) {
+      m.deadAt ??= now;
+      state = now - m.deadAt < 0.7 ? 'Fall' : 'Death';
+    } else {
+      m.deadAt = null;
+      if (party) state = 'Victory';
+      else if (m.hitUntil > now) state = 'Hit';
+      else if (action && t < RUN + ACT) state = action.bad ? 'Hit' : t < RUN ? (travelDistance > 4 ? 'Run' : 'Walk') : 'Skill';
+      else if (action && t < RUN + ACT + 0.6) state = 'Hit';
+    }
+    if (state !== m.state) { m.state = state; setAnimState(state); }
+    const phase = now * (state === 'Run' ? 15 : state === 'Walk' ? 9 : 2.1);
+    const bounce = state === 'Run' ? Math.abs(Math.sin(phase)) * 0.22 : state === 'Walk' ? Math.abs(Math.sin(phase)) * 0.09 : state === 'Victory' ? Math.abs(Math.sin(phase)) * 0.36 : state === 'Idle' ? Math.sin(phase) * 0.045 : 0;
+    g.position.y = (state === 'Death' ? 0 : bounce) + lift;
+    if (modelRoot.current) {
+      const rolePitch = state === 'Skill' && ['tien_tri','phap_su_soi','tham_tu','ba_dong'].includes(role) ? -0.2 : state === 'Skill' && ['bao_ve','tho_san','luc_si'].includes(role) ? 0.24 : state === 'Skill' && ['soi_nguyen','con_benh'].includes(role) ? 0.16 : state === 'Fall' ? 0.95 : state === 'Death' ? 1.42 : role === 'chan_doi' && state === 'Idle' ? 0.22 : 0;
+      const roleRoll = state === 'Skill' && role === 'cupid' ? Math.sin(phase * 2) * 0.22 : state === 'Skill' && ['ma_ca_rong','soi','soi_don','soi_con','lai_soi'].includes(role) ? -0.15 : role === 'say_ruou' && state === 'Idle' ? Math.sin(phase * 0.7) * 0.13 : role === 'hon_ma' ? Math.sin(phase * 0.8) * 0.05 : state === 'Death' ? 0.35 : 0;
+      modelRoot.current.rotation.x = THREE.MathUtils.damp(modelRoot.current.rotation.x, (state === 'Run' || state === 'Walk' ? 0.18 : state === 'Fall' ? 1.0 : rolePitch), 5, Math.min(delta, 0.05));
+      modelRoot.current.rotation.z = THREE.MathUtils.damp(modelRoot.current.rotation.z, state === 'Run' || state === 'Walk' ? Math.sin(phase) * 0.1 : roleRoll, 5, Math.min(delta, 0.05));
+      if (state === 'Skill' && role === 'cupid') modelRoot.current.rotation.y += delta * 0.28;
+      if (state === 'Victory') modelRoot.current.rotation.y += delta * 0.35;
+      const squash = state === 'Run' ? 1 + Math.abs(Math.sin(phase)) * 0.045 : state === 'Walk' ? 1 + Math.abs(Math.sin(phase)) * 0.02 : state === 'Hit' ? 0.94 : state === 'Death' ? 0.72 : state === 'Fall' ? 0.9 : 1;
+      modelRoot.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+    }
+  });
+  const clipToken = animState === 'Skill' ? (ROLE_CLIPS[role] || 'skill') : animState.toLowerCase();
+  const clipName = names.find(name => new RegExp(clipToken, 'i').test(name))
+    || names.find(name => new RegExp(animState, 'i').test(name))
+    || names.find(name => /idle|stand|breath/i.test(name)) || names[0];
+  const activeAction = clipName ? actions[clipName] : null;
+  const activeRef = useRef(null);
+  useEffect(() => {
+    if (!activeAction || activeRef.current === activeAction) return;
+    const clip = generatedAnimations.find(item => item.name === clipName);
+    activeAction.reset();
+    activeAction.setLoop(clip?.userData?.loop ?? THREE.LoopRepeat, clipName === 'Death' ? 1 : Infinity);
+    activeAction.clampWhenFinished = clipName === 'Death' || clipName === 'Fall' || clipName === 'Hit';
+    activeAction.fadeIn(0.24).play();
+    activeRef.current?.fadeOut(0.24);
+    activeRef.current = activeAction;
+    return () => activeAction.fadeOut(0.18);
+  }, [activeAction, clipName, generatedAnimations]);
+  return <group ref={root} position={[home[0], lift, home[1]]} onClick={onClick}>
+    <group ref={modelRoot}>
+      <primitive object={model} />
+      <RoleAccessory role={role} color={color} />
+      {bagAt != null && <group position={[0, 1.45, 0.08]}>
+        <mesh scale={[0.43, 0.5, 0.42]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#876247" roughness={0.9} /></mesh>
+        <mesh position-y={-0.25} scale={[0.45, 0.08, 0.43]}><torusGeometry args={[1, 0.09, 8, 20]} /><meshStandardMaterial color="#493326" /></mesh>
+      </group>}
+      {tossed && <mesh position={[0, 0.1, 0]} rotation-x={Math.PI / 2}><torusGeometry args={[0.67, 0.035, 6, 24]} /><meshStandardMaterial color="#dc2626" emissive="#dc2626" emissiveIntensity={0.5} /></mesh>}
+      <mesh position-y={0.035} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.52, 0.025, 6, 28]} />
+        <meshStandardMaterial color={color || '#ef3b4a'} emissive={color || '#ef3b4a'} emissiveIntensity={0.35} />
+      </mesh>
+    </group>
+  </group>;
+}
+
+// Models không có clip nhúng vẫn dùng bộ chuyển động procedural; model lỗi/tải chậm có fallback Chibi.
+export function Chibi(props) {
+  const id = props.characterModel;
+  if (!id || id === 'procedural') return <ProceduralChibi {...props} />;
+  return <Suspense fallback={<ProceduralChibi {...props} />}>
+    <GLBChibi {...props} />
+  </Suspense>;
 }

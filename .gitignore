@@ -4,3 +4,6 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+
+# Runtime room snapshots (store on a persistent volume in production)
+server/data/
