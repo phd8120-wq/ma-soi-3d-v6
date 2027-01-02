@@ -1,7 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const storePath = () => path.resolve(process.env.ROOM_STORE_PATH || 'data/rooms.json');
+const DEFAULT_STORE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data/rooms.json');
+const storePath = () => path.resolve(process.env.ROOM_STORE_PATH || DEFAULT_STORE_PATH);
 let writeQueue = Promise.resolve();
 
 // Rooms are snapshots, not live server objects: socket IDs and timer handles are never persisted.
