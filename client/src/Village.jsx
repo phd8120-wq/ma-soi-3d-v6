@@ -296,7 +296,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const minPlayerGap = 2.05;
   const spacingRadius = n <= 1 ? 4.25 : minPlayerGap / (2 * Math.sin(Math.PI / n));
   const standRadius = Math.max(4.25, spacingRadius);
-  const inner = standRadius, R = standRadius + 1.9;
+  const inner = standRadius, R = standRadius + 2.8; // tách vòng đứng ban ngày, vòng cửa lều ban đêm và vòng lều ngoài cùng
   const index = Object.fromEntries(players.map((p, i) => [p.id, i]));
   const at = (id, r) => { const a = index[id] / n * Math.PI * 2; return [Math.sin(a) * r, Math.cos(a) * r]; };
   const house = id => at(id, R), door = id => at(id, R - 1.9);
