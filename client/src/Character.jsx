@@ -566,23 +566,31 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
       modelRoot.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     }
   });
-  const clipToken = animState === 'Skill' ? (ROLE_CLIPS[role] || 'skill') : animState.toLowerCase();
-  const clipName = names.find(name => new RegExp(clipToken, 'i').test(name))
+  // Ưu tiên clip procedural được tạo riêng cho vai trò; clip nhúng chỉ là fallback.
+  // Tên trạng thái chuẩn giúp mọi GLB có cùng state machine, không phụ thuộc tên clip gốc.
+  const embeddedToken = animState === 'Skill' ? (ROLE_CLIPS[role] || 'skill') : animState.toLowerCase();
+  const embeddedName = names.find(name => new RegExp(embeddedToken, 'i').test(name))
     || names.find(name => new RegExp(animState, 'i').test(name))
     || names.find(name => /idle|stand|breath/i.test(name)) || names[0];
+  const clipName = actions[animState] ? animState : embeddedName;
   const activeAction = clipName ? actions[clipName] : null;
   const activeRef = useRef(null);
   useEffect(() => {
     if (!activeAction || activeRef.current === activeAction) return;
     const clip = generatedAnimations.find(item => item.name === clipName);
+    const oneShot = ['Skill', 'Hit', 'Fall', 'Death'].includes(animState);
     activeAction.reset();
-    activeAction.setLoop(clip?.userData?.loop ?? THREE.LoopRepeat, clipName === 'Death' ? 1 : Infinity);
-    activeAction.clampWhenFinished = clipName === 'Death' || clipName === 'Fall' || clipName === 'Hit';
-    activeAction.fadeIn(0.24).play();
-    activeRef.current?.fadeOut(0.24);
+    activeAction.enabled = true;
+    activeAction.setEffectiveTimeScale(1);
+    activeAction.setEffectiveWeight(1);
+    activeAction.setLoop(clip?.userData?.loop ?? (oneShot ? THREE.LoopOnce : THREE.LoopRepeat), oneShot ? 1 : Infinity);
+    activeAction.clampWhenFinished = oneShot;
+    const previous = activeRef.current;
+    // Cross-fade hai action trong cùng mixer; không để hai pose cùng trọng số 1.
+    if (previous && previous !== activeAction) previous.crossFadeTo(activeAction, animState === 'Death' ? 0.38 : 0.30, false);
+    activeAction.fadeIn(previous ? 0.30 : 0.16).play();
     activeRef.current = activeAction;
-    return () => activeAction.fadeOut(0.18);
-  }, [activeAction, clipName, generatedAnimations]);
+  }, [activeAction, clipName, animState, generatedAnimations]);
   return <group ref={root} position={[home[0], lift, home[1]]} onClick={onClick}>
     <group ref={modelRoot}>
       <primitive object={model} />
