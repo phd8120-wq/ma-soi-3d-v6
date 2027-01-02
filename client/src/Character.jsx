@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
 import { spring } from './bounce.js';
+import { attachCharacterRig } from './riggedGlb.js';
 import { WOLVES } from '../../shared/roles.js';
 const { clamp } = THREE.MathUtils;
 export const Mat = ({ c, glow, o = 1 }) => <meshStandardMaterial color={c} emissive={glow ? c : '#000'} emissiveIntensity={glow ? 1.4 : 0} transparent={o < 1} opacity={o} />;
@@ -494,7 +495,7 @@ function RoleAccessory({ role, color }) {
 }
 function GLBChibi({ home, action, face, color, role, characterModel, alive, party, hitAt, bagAt, tossed, lift = 0, onClick }) {
   const { scene, animations } = useGLTF('/models/' + characterModel + '.glb');
-  const model = useMemo(() => {
+  const rigged = useMemo(() => {
     const object = cloneSkeleton(scene);
     object.traverse(node => {
       if (!node.isMesh) return;
@@ -509,10 +510,13 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
     object.position.x -= center.x * scale;
     object.position.y -= box.min.y * scale;
     object.position.z -= center.z * scale;
-    return object;
-  }, [scene]);
+    const rig = attachCharacterRig(object, role);
+    return { object, clips: rig.clips };
+  }, [scene, role]);
+  const model = rigged.object;
   const root = useRef(), modelRoot = useRef();
-  const { actions, names } = useAnimations(animations, modelRoot);
+  const generatedAnimations = useMemo(() => [...animations, ...rigged.clips], [animations, rigged]);
+  const { actions, names } = useAnimations(generatedAnimations, modelRoot);
   const motion = useRef({ actionAt: null, from: [...home], to: [...home], start: 0, state: 'Idle', deadAt: null, hitAt: null, hitUntil: 0 });
   const [animState, setAnimState] = useState('Idle');
   useFrame(({ clock }, delta) => {
@@ -570,11 +574,15 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
   const activeRef = useRef(null);
   useEffect(() => {
     if (!activeAction || activeRef.current === activeAction) return;
-    activeAction.reset().fadeIn(0.24).play();
+    const clip = generatedAnimations.find(item => item.name === clipName);
+    activeAction.reset();
+    activeAction.setLoop(clip?.userData?.loop ?? THREE.LoopRepeat, clipName === 'Death' ? 1 : Infinity);
+    activeAction.clampWhenFinished = clipName === 'Death' || clipName === 'Fall' || clipName === 'Hit';
+    activeAction.fadeIn(0.24).play();
     activeRef.current?.fadeOut(0.24);
     activeRef.current = activeAction;
     return () => activeAction.fadeOut(0.18);
-  }, [activeAction]);
+  }, [activeAction, clipName, generatedAnimations]);
   return <group ref={root} position={[home[0], lift, home[1]]} onClick={onClick}>
     <group ref={modelRoot}>
       <primitive object={model} />
