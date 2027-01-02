@@ -306,8 +306,9 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
     const list = all(), n = list.length, cfg = fillVillagers(room.config.roles, n);
     const deck = Object.entries(cfg).flatMap(([k, v]) => Array(v).fill(k)), wolves = deck.filter(isWolf).length, evil = deck.filter(r => ROLES[r].team === 'soi').length;
     if (!fixed && n < MIN) return `Cần ít nhất ${MIN} người`;
-    if (!fixed && deck.length !== n) return 'Số lá đặc biệt nhiều hơn số người';
-    if (!fixed && cfg.dan_lang > 15) return 'Tối đa 15 Dân Làng';
+    if (!fixed && cfg.dan_lang > 15) return 'Tối đa 15 Dân Làng, hãy bổ sung lá chức năng khác';
+    if (!fixed && deck.length > n) return 'Tổng số lá đang nhiều hơn số người';
+    if (!fixed && deck.length < n) return `Bộ bài còn thiếu ${n - deck.length} lá chức năng`;
     if (!fixed && (!wolves || evil * 2 >= n - deck.filter(r => r === 'quan_tro').length)) return 'Cần ít nhất 1 Sói và Sói phải ít hơn một nửa';
     for (let i = n - 1; i > 0; i--) { const j = rnd(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     if (fixed) deck.splice(0, deck.length, ...fixed);
