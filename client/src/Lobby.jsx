@@ -7,6 +7,7 @@ import { colorsOf, CHARACTER_MODELS, DEFAULT_CHARACTER } from './look.js';
 export default function Lobby({ room, isHost, myId, look, onLook, avatars, onError }) {
   const [copied, setCopied] = useState(false);
   const { config, players } = room, cfg = fillVillagers(config.roles, players.length), score = balance(cfg);
+  const deckCount = Object.values(cfg).reduce((sum, count) => sum + (Number(count) || 0), 0), missing = players.length - deckCount;
   const colors = colorsOf(players), mine = players.find(p => p.id === myId);
   const send = (part, k, v) => socket.emit('room:config', { ...config, [part]: { ...config[part], [k]: v } });
   return <div className="cols">
@@ -28,6 +29,10 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
     <section className="card">
       <h2>Bộ bài Ultimate Deluxe</h2>
       <p>Cân bằng {score > 0 && '+'}{score}: {score > 2 ? 'nghiêng về Dân' : score < -2 ? 'nghiêng về Sói' : 'khá cân'}</p>
+      <p className={cfg.dan_lang > 15 || missing !== 0 ? 'deck-warning' : 'deck-ok'}>
+        Bộ bài: {deckCount}/{players.length} lá · Dân Làng {cfg.dan_lang}/15 · Sói {cfg.soi || 0}/15
+        {cfg.dan_lang > 15 ? ' — Dân Làng vượt giới hạn, hãy thêm lá chức năng khác.' : missing > 0 ? ` — Còn thiếu ${missing} lá.` : missing < 0 ? ` — Thừa ${-missing} lá.` : ''}
+      </p>
       <div className="bar"><i style={{ left: `${50 - Math.max(-20, Math.min(20, score)) * 2.4}%` }} /></div>
       <div className="row"><span>Dân</span>Sói</div>
       {Object.entries(TEAMS).map(([team, title]) => <div key={team}><h3>{title}</h3><div className="grid">{Object.entries(ROLES).filter(([, r]) => r.team === team && r.max > 0).map(([k, r]) => { const v = cfg[k] || 0; return <div className={`role ${team} ${v ? 'on' : ''}`} key={k}>
