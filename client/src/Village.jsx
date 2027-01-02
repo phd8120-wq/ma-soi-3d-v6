@@ -315,7 +315,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const click = id => ev => { ev.stopPropagation(); onPick(id); };
 
   const tanner = room?.winner === 'chan_doi' && room.phase === 'ended' ? players.find(p => p.role === 'chan_doi' && room.lynched?.includes(p.id))?.id : null;
-  const mode = sky || (night ? 'night' : ['vote', 'judge', 'verdict'].includes(room?.phase) ? 'dusk' : 'day');
+  const mode = sky || (night ? 'night' : ['vote', 'chosen', 'defense', 'judge', 'verdict'].includes(room?.phase) ? 'dusk' : 'day');
 
   return <Canvas shadows="soft" gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }} dpr={[1, 1.5]} camera={{ position: [0, Math.max(22, R * 1.85), Math.max(26, R * 2.6)], fov: 40 }}>
     <AmazonEnvironment mode={mode} R={R} />
@@ -333,6 +333,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
     {players.map((p, i) => {
       const e = [...effects].reverse().find(f => f.from === p.id && (night || room?.phase === 'hunter' || ['shoot', 'inherit'].includes(f.kind)));
       const target = room?.votes?.[p.id];
+      const incoming = [...effects].reverse().find(f => f.to === p.id && f.from !== p.id && ['wolf', 'shoot', 'poison', 'drain', 'mute', 'sling', 'incite'].includes(f.kind));
       const stays = e && ['seer', 'shoot', 'cupid', 'turn', 'save', 'poison', 'alpha', 'soul', 'inherit', 'sick', 'sling', 'mason', 'germ', 'sober'].includes(e.kind);
       return <group key={p.id}>
         <CampTent position={house(p.id)} name={p.name} color={p.color || PLAYER_COLORS[i % PLAYER_COLORS.length]} lit={mode === 'night' || mode === 'omen'} onClick={click(p.id)} />
@@ -341,10 +342,10 @@ export default function Village({ players, night, me, room, fx, onPick }) {
         {p.mayor && ['vote', 'judge'].includes(room?.phase) && <><Stump p={stand(p)} h={0.7} /><Html center position={[stand(p)[0], 3.9, stand(p)[1]]} zIndexRange={[6, 0]}><div className="card2 gold">PHIẾU ×2</div></Html></>}
         {p.id === me?.id && p.alive && ['vote', 'judge'].includes(room?.phase) && ['hoa_binh', 'ngo'].includes(me.role) && <Html center position={[stand(p)[0], 3.4, stand(p)[1]]} zIndexRange={[6, 0]}><div className={'card2 ' + me.role}>{me.role === 'ngo' ? 'TREO CỔ' : '🕊️ THA BỔNG'}</div></Html>}
         {p.mayor && <Html center position={[...at(p.id, night ? R - 1.9 : inner)].flatMap((v, i) => i ? [2.4, v] : [v])} zIndexRange={[6, 0]}>🏅</Html>}
-        <Chibi home={stand(p)} color={p.color || PLAYER_COLORS[i % PLAYER_COLORS.length]} characterModel={p.character || 'procedural'} night={night} bagAt={room?.muted === p.id ? 0 : effects.find(f => f.kind === 'mute' && f.to === p.id)?.at} lift={p.mod ? 1 : p.mayor && ['vote', 'judge'].includes(room?.phase) ? 0.7 : 0} tossed={room?.exile === p.id} alive={p.mod || p.id === tanner || byId(p.id).alive !== false} party={p.id === tanner} bandage={me?.wounded && p.id === me.id} cheer={me?.role === 'phan_boi' && p.id === me.id && effects.some(f => f.kind === 'wolf')} onClick={click(p.id)}
+        <Chibi home={stand(p)} color={p.color || PLAYER_COLORS[i % PLAYER_COLORS.length]} characterModel={p.character || 'procedural'} night={night} hitAt={incoming?.key} bagAt={room?.muted === p.id ? 0 : effects.find(f => f.kind === 'mute' && f.to === p.id)?.at} lift={p.mod ? 1 : p.mayor && ['vote', 'judge'].includes(room?.phase) ? 0.7 : 0} tossed={room?.exile === p.id} alive={p.mod || p.id === tanner || byId(p.id).alive !== false} party={p.id === tanner} bandage={me?.wounded && p.id === me.id} cheer={me?.role === 'phan_boi' && p.id === me.id && effects.some(f => f.kind === 'wolf')} onClick={click(p.id)}
           action={e && { at: e.at, kind: e.kind, dest: stays ? null : e.kind === 'bell' ? [0, 1.5] : e.kind === 'incite' ? at(e.to, R - 1.5) : ['guard', 'mute', 'pi'].includes(e.kind) ? at(e.to, R - 3) : door(e.to), look: e.to === e.from ? null : house(e.to), bad: e.bad, dest2: e.kind === 'pipe' && e.to2 in index ? door(e.to2) : null, look2: e.to2 in index ? house(e.to2) : null }}
           face={target in index ? at(target, inner) : null}
-          role={p.mod ? 'quan_tro' : p.mayor ? 'thi_truong' : night && me ? (p.id === me.id ? me.role : me.mates.includes(p.id) ? (me.role === 'ma_ca_rong' ? me.role : 'soi') : null) : e?.kind === 'shoot' ? 'tho_san' : e?.kind === 'inherit' ? me?.role : p.revealed ? 'hoang_tu' : null} />
+          role={p.mod ? 'quan_tro' : p.mayor ? 'thi_truong' : p.id === me?.id ? me?.role : night && me ? (me.mates?.includes(p.id) ? (me.role === 'ma_ca_rong' ? me.role : 'soi') : null) : p.role || (e?.kind === 'shoot' ? 'tho_san' : e?.kind === 'inherit' ? me?.role : null)} />
       </group>;
     })}
     {effects.map(e => <Effect key={e.key} e={e} a={['shoot', 'soul'].includes(e.kind) ? at(e.from, night ? R - 1.9 : inner) : door(e.from)}
@@ -353,7 +354,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
     {votes.map(([a, b]) => { const p = at(a, inner), q = at(b, inner);
       return <Line key={a} points={[[p[0], 1.6, p[1]], [(p[0] + q[0]) / 2, 3, (p[1] + q[1]) / 2], [q[0], 2.1, q[1]]]} color="#ef233c" lineWidth={3} />; })}
     {[...new Set(votes.map(v => v[1]))].map(id => { const q = at(id, inner);
-      return <Html key={id} center position={[q[0], 2.7, q[1]]} zIndexRange={[6, 0]}><div className="sign">{votes.filter(v => v[1] === id).length} phiếu</div></Html>; })}
+      return <Html key={id} center position={[q[0] * 1.09, 3.15, q[1] * 1.09]} zIndexRange={[6, 0]}><div className="sign">{votes.filter(v => v[1] === id).length} phiếu</div></Html>; })}
     <OrbitControls makeDefault enableDamping dampingFactor={0.085} rotateSpeed={0.58} zoomSpeed={0.78} enablePan={false} minPolarAngle={0.48} maxPolarAngle={1.24} minDistance={8} maxDistance={Math.max(46, R * 3.2)} />
     <CameraRig focus={me?.turn && night ? door(me.id) : null} />
   </Canvas>;
