@@ -23,7 +23,7 @@ Trong thư mục `server`:
 npm install
 npm test
 ```
-Lệnh này chạy bộ kiểm thử luật (1000 ván ngẫu nhiên) và kiểm thử tích hợp 30 kết nối Socket.IO, chuyển chủ phòng, reconnect và khôi phục sau restart. Chạy lại mô phỏng luật: `node test/sim.js 1 <seed>`.
+Lệnh này chạy 200 ván kiểm thử luật và kiểm thử tích hợp 30 kết nối Socket.IO, chuyển chủ phòng, reconnect và khôi phục sau restart. Chạy kiểm thử chuyên sâu 1000 ván bằng `npm run test:long`; chạy lại một seed cụ thể bằng `node test/sim.js 1 <seed>`.
 
 ## Khôi phục phòng sau mất kết nối / restart
 Server giữ nguyên ghế và vai của người chơi trong 10 phút sau khi tất cả ngắt kết nối. Client ghi mã phòng vào localStorage và tự tham gia lại bằng cùng định danh phiên; người chơi đăng nhập Google được chờ Firebase khôi phục phiên trước khi reconnect.
