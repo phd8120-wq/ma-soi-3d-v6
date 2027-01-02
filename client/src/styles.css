@@ -126,3 +126,11 @@ svg.logo{width:190px;margin:auto;filter:drop-shadow(0 0 16px #7f1d1d)}
 .tag{display:flex;align-items:center;gap:4px;white-space:nowrap;font:700 12px Philosopher,serif;color:#fff;pointer-events:none}
 .tag span:not(.who){background:#120e10d9;border:1px solid var(--c);border-radius:8px;padding:1px 6px}
 .tag.gone{opacity:.45}
+
+/* Defense phase and character selector */
+.phase-note{padding:10px 12px;border:1px solid #b45309;background:#451a03b8;border-radius:8px;color:#fde68a}
+.defense-note{border-color:#dc2626;background:linear-gradient(120deg,#3f0b12e8,#1c1116e8);color:#fee2e2}
+.defense-note p{margin:4px 0 0}
+.character-choice{display:grid;gap:6px;text-align:left;padding:10px;border:1px solid #7f1d1d99;border-radius:8px;background:#0d0a0bcc}
+.character-choice select{width:100%;padding:9px 12px;background:#1c1719;border:1px solid #7f1d1d99;color:inherit;border-radius:6px;font:700 14px Philosopher,serif}
+.character-choice small{font-size:11px;color:#a8a29e}
