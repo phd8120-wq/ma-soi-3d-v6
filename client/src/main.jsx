@@ -38,12 +38,22 @@ function App() {
     }));
     socket.on('disconnect', () => setOnline(false));
     socket.on('chat', m => setChat(l => [...l.slice(-40), m]));
-    let joined = null, last = null;
-    socket.on('room:state', s => { joined = s.code; if (last === 'ended' && s.phase !== 'ended') setFx(l => l.filter(f => performance.now() - f.at < 1500)); last = s.phase; setRoom({ ...s, deadline: Date.now() + s.msLeft }); if (s.phase === 'lobby') setMe(null); });
-    socket.on('game:me', setMe);
+    let joined = new URLSearchParams(location.search).get('room') || localStorage.getItem('lastRoomCode') || null, last = null;
+    socket.on('room:state', s => { joined = s.code; localStorage.setItem('lastRoomCode', s.code); setCode(s.code); if (last === 'ended' && s.phase !== 'ended') setFx(l => l.filter(f => performance.now() - f.at < 1500)); last = s.phase; setRoom({ ...s, deadline: Date.now() + s.msLeft }); if (s.phase === 'lobby') setMe(null); });
+    socket.on('game:me', value => { setMe(value); setMyId(value.id); });
     socket.on('avatars', setAvatars);
     socket.on('avatar', ({ id, data }) => setAvatars(a => ({ ...a, [id]: data })));
-    socket.on('connect', () => { setOnline(true); setError(''); if (!joined) return; sendLook(); socket.emit('room:join', joined, r => r.error && setError(r.error)); });
+    socket.on('connect', () => {
+      setOnline(true); setError('');
+      if (!joined) return;
+      sendLook();
+      socket.emit('room:join', joined, r => {
+        if (r?.error) {
+          setError(r.error);
+          if (r.error === 'Không tìm thấy phòng') { localStorage.removeItem('lastRoomCode'); joined = null; setRoom(null); setMe(null); }
+        } else if (r?.id) { setMyId(r.id); joined = r.code || joined; localStorage.setItem('lastRoomCode', joined); }
+      });
+    });
     // socket.active = đang tự thử lại (vd. Render đang khởi động); false = server từ chối
     socket.on('connect_error', err => setError(socket.active ? 'Đang kết nối máy chủ, có thể mất khoảng 1 phút…' : err.message));
     const t = setInterval(() => setNow(Date.now()), 500), off = watchUser(setUser);
@@ -59,7 +69,7 @@ function App() {
     socket.connect();
     socket.emit('profile', profile.name);
     sendLook();
-    socket.emit(event, ...args, r => { setError(r.error || ''); if (r.id) setMyId(r.id); });
+    socket.emit(event, ...args, r => { setError(r.error || ''); if (r.id) setMyId(r.id); if (r.code) { joined = r.code; localStorage.setItem('lastRoomCode', r.code); setCode(r.code); } });
   };
   const night = room?.phase === 'night', stage = room?.phase;
   useEffect(() => {
