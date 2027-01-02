@@ -2,20 +2,16 @@ import { useState } from 'react';
 import { ROLES, fillVillagers, balance } from '../../shared/roles.js';
 import { GUIDE, TEAMS } from './guide.js';
 import { socket } from './socket.js';
-import Identity, { Ava } from './Identity.jsx';
-import { colorsOf } from './look.js';
-export default function Lobby({ room, isHost, myId, look, onLook, avatars, onError }) {
+export default function Lobby({ room, isHost, onError }) {
   const [copied, setCopied] = useState(false);
   const { config, players } = room, cfg = fillVillagers(config.roles, players.length), score = balance(cfg);
-  const colors = colorsOf(players), mine = players.find(p => p.id === myId);
   const send = (part, k, v) => socket.emit('room:config', { ...config, [part]: { ...config[part], [k]: v } });
   return <div className="cols">
     <section className="card">
       <h2>Phòng <span className="code">{room.code}</span></h2>
       <button className="go" onClick={() => navigator.clipboard.writeText(`${location.origin}?room=${room.code}`).then(() => setCopied(true))}>{copied ? 'Đã chép link' : 'Sao chép link mời'}</button>
-      {mine && <Identity look={look} onChange={onLook} name={mine.name} photo={mine.photo} />}
       <h3>Người chơi {players.length}/30</h3>
-      {players.map(p => <div className="row" key={p.id}><Ava src={avatars[p.id] || p.photo} name={p.name} color={colors[p.id]} /><span>{p.name}</span>{p.id === room.hostId && <em>Chủ phòng</em>}</div>)}
+      {players.map(p => <div className="row" key={p.id}>{p.photo ? <img className="ava" src={p.photo} alt="" referrerPolicy="no-referrer" /> : <i className="ava">{p.name[0]}</i>}<span>{p.name}</span>{p.id === room.hostId && <em>Chủ phòng</em>}</div>)}
       {isHost ? <button className="go" onClick={() => socket.emit('game:start', r => onError(r.error || ''))}>Bắt đầu ván</button> : <p>Chờ chủ phòng bắt đầu.</p>}
     </section>
     <section className="card">
@@ -30,6 +26,7 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
       <h3>Thời gian (giây)</h3>
       {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180]].map(([k, label, min, max]) => { const save = e => +e.target.value !== config.times[k] && send('times', k, e.target.value); return <label className="row" key={k}>
         <span>{label}</span><input type="range" min={min} max={max} step="5" key={config.times[k]} defaultValue={config.times[k]} disabled={!isHost} onInput={e => e.target.nextSibling.value = e.target.value} onPointerUp={save} onKeyUp={save} /><output>{config.times[k]}</output></label>; })}
+      <label className="row"><span>Biện minh</span><select value={config.times.defense} disabled={!isHost} onChange={e => send('times', 'defense', +e.target.value)}>{[0, 15, 30, 45, 60].map(v => <option key={v} value={v}>{v ? v + ' giây' : 'Tắt'}</option>)}</select></label>
       <label className="row"><span>Hiện vai khi chết</span><input type="checkbox" checked={config.reveal} disabled={!isHost} onChange={e => socket.emit('room:config', { ...config, reveal: e.target.checked })} /></label>
     </section>
   </div>;
