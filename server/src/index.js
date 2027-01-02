@@ -130,7 +130,7 @@ io.on('connection', s => {
     if (!room || room.hostId !== u.id || room.phase !== 'lobby') return;
     const roles = {};
     for (const [k, r] of Object.entries(ROLES))
-      if (k !== 'dan_lang') roles[k] = clamp(cfg?.roles?.[k], 0, r.max);
+      roles[k] = clamp(cfg?.roles?.[k], 0, r.max);
     const t = cfg?.times ?? {};
     room.config = { reveal: !!cfg?.reveal, roles, times: { night: clamp(t.night, 10, 180), discuss: clamp(t.discuss, 30, 600), vote: clamp(t.vote, 10, 180) } };
     room.game.sync();
