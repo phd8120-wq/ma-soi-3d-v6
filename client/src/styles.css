@@ -134,3 +134,7 @@ svg.logo{width:190px;margin:auto;filter:drop-shadow(0 0 16px #7f1d1d)}
 .character-choice{display:grid;gap:6px;text-align:left;padding:10px;border:1px solid #7f1d1d99;border-radius:8px;background:#0d0a0bcc}
 .character-choice select{width:100%;padding:9px 12px;background:#1c1719;border:1px solid #7f1d1d99;color:inherit;border-radius:6px;font:700 14px Philosopher,serif}
 .character-choice small{font-size:11px;color:#a8a29e}
+
+/* Compact, truncating 30-player nameplates; full name remains available as the title tooltip. */
+.camp-name{display:block;width:64px;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font:700 10px/1.2 Philosopher,serif;padding:2px 4px;border:1px solid #7f1d1d;border-radius:4px;background:#120e10e8;color:#fff7ed;box-shadow:0 2px 7px #0009}
+.sign{min-width:42px;max-width:68px;padding:3px 5px;font-size:10px;text-align:center}
