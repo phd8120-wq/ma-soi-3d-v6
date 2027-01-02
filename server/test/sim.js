@@ -21,7 +21,7 @@ function setup(n, rnd, roles = {}) {
   const until = (phase, step) => { for (let i = 0; i < 300; i++) { if (room.phase === phase && (!step || g().step === step)) return true; if (!tick()) break; } return false; };
   const act = (i, a, a2) => game.act('p' + i, a === undefined ? {} : typeof a === 'string' ? { type: a, target: a2 } : { target: 'p' + a, target2: a2 === undefined ? undefined : 'p' + a2 });
   const bite = (w, v) => { until('night', 'soi'); act(w, v); };
-  const lynch = t => { until('vote'); [...players.values()].filter(p => p.alive).forEach(p => game.vote(p.id, 'p' + (p.id === 'p' + t ? (t + 1) % n : t))); if (room.phase === 'judge') judgeAll(false); until('verdict'); tick(); };
+  const lynch = t => { until('vote'); [...players.values()].filter(p => p.alive).forEach(p => game.vote(p.id, 'p' + (p.id === 'p' + t ? (t + 1) % n : t))); if (room.phase === 'chosen') { until('defense'); until('judge'); judgeAll(false); } else if (room.phase === 'judge') judgeAll(false); until('verdict'); tick(); };
   const judgeAll = live => { const list = [...g().accused]; for (const t2 of list) for (const p of players.values()) if (p.alive) game.judge(p.id, t2, live); };
   return { room, game, me, fxs, P, g, until, act, bite, lynch, judgeAll };
 }
@@ -68,7 +68,7 @@ test('Phước lành cứu khỏi Sói', `muc_su soi ${V} ${V} ${V} ${V}`, s => 
 test('Người bị Bà Già đuổi không bị bầu', `ba_gia soi ${V} ${V} ${V} ${V}`, s => {
   s.until('night', 'ba_gia'); s.act(0, 2); s.until('vote'); s.game.vote('p3', 'p2'); return !s.room.votes.has('p3'); });
 const selfVote = live => s => { s.until('vote'); ['p0', 'p1', 'p2', 'p3', 'p4'].forEach(v => s.game.vote(v, 'p1'));
-  if (s.room.phase !== 'judge') return false; s.judgeAll(live); s.until('night'); return s.P(1).alive === live; };
+  if (s.room.phase !== 'chosen') return false; s.until('defense'); s.until('judge'); s.judgeAll(live); s.until('night'); return s.P(1).alive === live; };
 test('Tự bỏ phiếu treo cổ mình', `soi ${V} ${V} ${V} ${V}`, selfVote(false));
 test('Được bỏ phiếu tha chính mình', `soi ${V} ${V} ${V} ${V}`, selfVote(true));
 test('Phù Thủy tự cứu mình', `soi phu_thuy ${V} ${V} ${V} ${V}`, s => {
@@ -109,8 +109,16 @@ function play(seed) {
     if (r.team === 'soi') { if ((evil + 1) * 2 >= n) continue; evil++; }
     roles[k] = 1; special++;
   }
+  const candidates = Object.entries(ROLES).filter(([k, r]) => k !== 'soi' && k !== 'dan_lang' && r.max > 0);
+  while (special < n - 15) {
+    const available = candidates.filter(([k, r]) => (roles[k] || 0) < r.max && (r.team !== 'soi' || (evil + 1) * 2 < n));
+    if (!available.length) break;
+    const [k, role] = available[rnd(available.length)];
+    roles[k] = (roles[k] || 0) + 1; special++;
+    if (role.team === 'soi') evil++;
+  }
   const s = setup(n, rnd, roles), { room, game, me, g } = s, all = [...room.players.values()];
-  const err = game.start(); if (err) return err.startsWith('Tối đa 12') ? undefined : note('không bắt đầu được: ' + err, seed);
+  const err = game.start(); if (err) return err.startsWith('Tối đa 15 Dân Làng') ? undefined : note('không bắt đầu được: ' + err, seed);
   let prev = all.map(p => ({ role: p.role, alive: p.alive }));
   const pick = (list = all.filter(p => p.alive)) => list[rnd(list.length)]?.id;
   const owed = new Set(); // Thợ Săn đã chết, chưa được bắn
