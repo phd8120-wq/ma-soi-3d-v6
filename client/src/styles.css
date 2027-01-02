@@ -141,3 +141,8 @@ svg.logo{width:190px;margin:auto;filter:drop-shadow(0 0 16px #7f1d1d)}
 
 .deck-warning{padding:8px 10px;border-left:3px solid #f59e0b;background:#78350f40;color:#fde68a;border-radius:4px;font-size:13px}
 .deck-ok{padding:8px 10px;border-left:3px solid #16a34a;background:#14532d33;color:#bbf7d0;border-radius:4px;font-size:13px}
+
+/* Chỉ hiển thị khi mở game với ?perf=1; không chặn thao tác trong scene. */
+.perf-hud{position:fixed;left:12px;top:12px;z-index:1000;display:grid;gap:3px;padding:8px 11px;border:1px solid #94a3b866;border-radius:8px;background:#09090be8;color:#f8fafc;font:12px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace;pointer-events:none;box-shadow:0 4px 18px #0008}
+.perf-hud b{color:#86efac;letter-spacing:.04em}
+.scene-loading{position:fixed;inset:0;display:grid;place-items:center;background:#09090b;color:#f8fafc;font:600 16px Philosopher,serif;z-index:5}
