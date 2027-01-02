@@ -485,15 +485,16 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
     }
     if (state !== m.state) { m.state = state; setAnimState(state); }
     const phase = now * (state === 'Run' ? 15 : state === 'Walk' ? 9 : 2.1);
-    const bounce = state === 'Run' ? Math.abs(Math.sin(phase)) * 0.22 : state === 'Victory' ? Math.abs(Math.sin(phase)) * 0.36 : state === 'Idle' ? Math.sin(phase) * 0.045 : 0;
-    g.position.y = bounce + lift;
+    const bounce = state === 'Run' ? Math.abs(Math.sin(phase)) * 0.22 : state === 'Walk' ? Math.abs(Math.sin(phase)) * 0.09 : state === 'Victory' ? Math.abs(Math.sin(phase)) * 0.36 : state === 'Idle' ? Math.sin(phase) * 0.045 : 0;
+    g.position.y = (state === 'Death' ? 0 : bounce) + lift;
     if (modelRoot.current) {
-      const rolePitch = state === 'Skill' && ['tien_tri','phap_su_soi'].includes(role) ? -0.2 : state === 'Skill' && ['bao_ve','tho_san'].includes(role) ? 0.24 : 0;
-      const roleRoll = state === 'Skill' && role === 'cupid' ? Math.sin(phase * 2) * 0.22 : state === 'Skill' && ['ma_ca_rong','soi','soi_don','soi_con'].includes(role) ? -0.15 : 0;
+      const rolePitch = state === 'Skill' && ['tien_tri','phap_su_soi'].includes(role) ? -0.2 : state === 'Skill' && ['bao_ve','tho_san'].includes(role) ? 0.24 : state === 'Fall' ? 0.95 : state === 'Death' ? 1.42 : 0;
+      const roleRoll = state === 'Skill' && role === 'cupid' ? Math.sin(phase * 2) * 0.22 : state === 'Skill' && ['ma_ca_rong','soi','soi_don','soi_con'].includes(role) ? -0.15 : state === 'Death' ? 0.35 : 0;
       modelRoot.current.rotation.x = THREE.MathUtils.damp(modelRoot.current.rotation.x, (state === 'Run' || state === 'Walk' ? 0.18 : state === 'Fall' ? 1.0 : rolePitch), 5, Math.min(delta, 0.05));
       modelRoot.current.rotation.z = THREE.MathUtils.damp(modelRoot.current.rotation.z, state === 'Run' || state === 'Walk' ? Math.sin(phase) * 0.1 : roleRoll, 5, Math.min(delta, 0.05));
       if (state === 'Skill' && role === 'cupid') modelRoot.current.rotation.y += delta * 0.28;
-      const squash = state === 'Run' ? 1 + Math.abs(Math.sin(phase)) * 0.045 : state === 'Walk' ? 1 + Math.abs(Math.sin(phase)) * 0.02 : state === 'Hit' ? 0.94 : 1;
+      if (state === 'Victory') modelRoot.current.rotation.y += delta * 0.35;
+      const squash = state === 'Run' ? 1 + Math.abs(Math.sin(phase)) * 0.045 : state === 'Walk' ? 1 + Math.abs(Math.sin(phase)) * 0.02 : state === 'Hit' ? 0.94 : state === 'Death' ? 0.72 : state === 'Fall' ? 0.9 : 1;
       modelRoot.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     }
   });
