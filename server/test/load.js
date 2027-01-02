@@ -6,8 +6,9 @@ import os from 'node:os';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { io } from 'socket.io-client';
+import { fileURLToPath } from 'node:url';
 
-const serverDir = path.resolve('server');
+const serverDir = fileURLToPath(new URL('..', import.meta.url));
 const tempDir = await mkdtemp(path.join(os.tmpdir(), 'ma-soi-load-'));
 const storePath = path.join(tempDir, 'rooms.json');
 const port = await new Promise((resolve, reject) => {
@@ -81,8 +82,8 @@ try {
   assert(created?.code && created?.id, 'Không tạo được phòng thử nghiệm.');
   const roomCode = created.code;
 
-  await Promise.all(clients.slice(1).map(socket => emitAck(socket, 'room:join', roomCode)));
   const lobbyStates = clients.map(socket => waitFor(socket, 'room:state', state => state.players?.length === 30 && state.phase === 'lobby'));
+  await Promise.all(clients.slice(1).map(socket => emitAck(socket, 'room:join', roomCode)));
   const lobby = await Promise.all(lobbyStates);
   assert(lobby.every(state => state.players.length === 30), 'Sảnh chưa đồng bộ đủ 30 người.');
 
