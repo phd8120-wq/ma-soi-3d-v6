@@ -3,20 +3,26 @@ import { ROLES } from '../../shared/roles.js';
 import { socket } from './socket.js';
 import { Ava } from './Identity.jsx';
 import { colorsOf } from './look.js';
-const PHASE = { night: 'Đêm', day: 'Thảo luận ngày', vote: 'Bỏ phiếu ngày', verdict: 'Phán quyết ngày', judge: 'Biểu quyết sống chết, ngày', hunter: 'Thợ Săn ra tay, ngày', ended: 'Kết thúc ngày' };
+const PHASE = { night: 'Đêm', day: 'Thảo luận ngày', vote: 'Bỏ phiếu ngày', chosen: 'Người bị cáo buộc', defense: 'Biện minh', judge: 'Biểu quyết sống chết', verdict: 'Phán quyết', hunter: 'Thợ Săn ra tay', ended: 'Kết thúc ván' };
 const WIN = { hoa: 'Không còn ai sống sót',  dan: 'Phe Dân thắng', soi: 'Phe Sói thắng', chan_doi: 'Kẻ Chán Đời thắng', cap_doi: 'Cặp đôi thắng', thoi_sao: 'Kẻ Thổi Sáo thắng', soi_don: 'Sói Đơn Độc thắng', giao_chu: 'Giáo Chủ thắng', ma_ca_rong: 'Ma Cà Rồng thắng' };
 export default function Hud({ room, me, avatars, now, pick, chat, choose, sent, act, judge, myVote, poison, setPoison, onError }) {
   const [text, setText] = useState('');
   const find = id => room.players.find(p => p.id === id), colors = colorsOf(room.players);
   const mine = find(me?.id), nameOf = id => find(id)?.name;
   const ava = (id, size) => <Ava src={avatars[id] || find(id)?.photo} name={nameOf(id)} color={colors[id]} size={size} />;
-  const gag = room.muted === me?.id && !['night', 'hunter', 'lobby', 'ended'].includes(room.phase);
+  const gag = (room.muted === me?.id && !['night', 'hunter', 'lobby', 'ended'].includes(room.phase)) || (room.phase === 'defense' && !room.accused?.includes(me?.id));
   const canPick = (room.phase === 'vote' && mine?.alive && !gag) || (me?.turn && !sent.done && (me.role !== 'phu_thuy' || room.phase !== 'night' || poison));
   const skip = () => act({ type: 'skip' });
   return <>
     <h2>{PHASE[room.phase]} {room.day}</h2>
     {room.phase === 'ended' ? <p>{WIN[room.winner]}</p> : <p className="clock">{Math.max(0, Math.ceil((room.deadline - now) / 1000))}s</p>}
     {room.phase === 'night' && room.step && <p>{ROLES[room.step].name} đang hành động</p>}
+    {room.phase === 'chosen' && <p className="phase-note">Đã chọn người bị cáo buộc: {room.accused.map(nameOf).join(', ')}. Chuẩn bị phần biện minh.</p>}
+    {room.phase === 'defense' && <div className="phase-note defense-note">
+      <b>Thời gian biện minh</b>
+      <p>{room.accused.includes(me?.id) ? 'Bạn đang bị cáo buộc. Hãy trình bày để thuyết phục dân làng.' : 'Người bị cáo buộc đang trình bày: ' + room.accused.map(nameOf).join(', ')}</p>
+    </div>}
+    {room.phase === 'judge' && <p className="phase-note">Hãy chọn Tha hoặc Treo cổ cho từng người bị cáo buộc.</p>}
     {me && <p>Vai của bạn: <b>{ROLES[me.role].name}</b>{me.lover && `, người yêu: ${nameOf(me.lover)}`}</p>}
     {sent.done && <p>Đã gửi lựa chọn.</p>}
     {me?.turn && !sent.done && <p>Đến lượt bạn: bấm vào nhà, nhân vật hoặc tên bên dưới.{pick.length > 0 && ` Đã chọn ${pick.map(nameOf).join(', ')}.`}</p>}
@@ -50,7 +56,7 @@ export default function Hud({ room, me, avatars, now, pick, chat, choose, sent, 
     <h3>{mine && !mine.alive ? 'Chat của hồn ma' : 'Trò chuyện'}</h3>
     {chat.slice(-8).map((m, i) => <div className="say" key={i}>{find(m.id) ? ava(m.id, 22) : <Ava name={m.name} size={22} />}<p>{m.ghost && '👻 '}{m.wolf && '🐺 '}<b>{m.name}:</b> {m.text}</p></div>)}
     <form onSubmit={e => { e.preventDefault(); socket.emit('chat', text); setText(''); }}>
-      <input disabled={gag} value={text} onChange={e => setText(e.target.value)} placeholder={room.phase === 'night' && mine?.alive && me?.role.startsWith('soi') && me.role !== 'soi_nguyen' ? 'Chat kín của bầy Sói' : room.muted === me?.id ? 'Bạn đang bị câm' : 'Nhập rồi nhấn Enter'} />
+      <input disabled={gag} value={text} onChange={e => setText(e.target.value)} placeholder={room.phase === 'defense' && !room.accused?.includes(me?.id) ? 'Đang nghe phần biện minh' : room.phase === 'defense' ? 'Bạn đang biện minh cho mình…' : room.phase === 'night' && mine?.alive && me?.role.startsWith('soi') && me.role !== 'soi_nguyen' ? 'Chat kín của bầy Sói' : room.muted === me?.id ? 'Bạn đang bị câm' : 'Nhập rồi nhấn Enter'} />
     </form>
     {room.phase === 'ended' && room.hostId === me?.id && <button className="go" onClick={() => socket.emit('game:start', r => onError(r.error || ''))}>Chơi ván mới</button>}
   </>;
