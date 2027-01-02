@@ -27,7 +27,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
   const living = () => all().filter(p => p.alive);
   const actors = () => living().filter(p => room.phase === 'night' && (g.step === 'soi' ? isWolf(p.role) : p.role === g.step && !(g.powerless && ROLES[p.role].team === 'dan') && !(g.step === 'gay_roi' && p.used.bell) && !(g.step === 'tham_tu' && p.used.pi) && !(g.step === 'muc_su' && p.used.bless)));
   const maxBites = () => 1 + (g.bonus || 0) + (g.alpha ? 1 : 0);
-  const sync = () => {
+  const sync = (includePrivate = true) => {
     io.to(room.code).emit('room:state', {
       code: room.code, hostId: room.hostId, phase: room.phase, step: g.step, day: room.day, winner: room.winner,
       msLeft: Math.max(0, room.endsAt - Date.now()), config: room.config, lynched: g.lynched, board: g.board, exile: room.phase === 'night' ? null : g.exile, extra: room.phase === 'ended' && room.winner === 'dan' && g.hood?.every(i => !get(i)?.alive) ? 'Du Côn cũng thắng' : null, muted: room.phase === 'night' ? null : g.muted, double: g.double,
@@ -38,7 +38,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
         mod: p.role === 'quan_tro', mayor: p.alive && p.role === 'thi_truong', revealed: g.revealed?.has(p.id),
         role: room.phase === 'ended' || g.revealed?.has(p.id) || (!p.alive && room.config.reveal) ? p.role : undefined }))
     });
-    all().filter(p => p.online && p.sid).forEach(sendPrivate);
+    if (includePrivate) all().filter(p => p.online && p.sid).forEach(sendPrivate);
     room.onChange?.();
   };
   function sendPrivate(p) {
@@ -247,7 +247,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
   function judge(id, target, live) {
     const me = get(id), box = g.judge?.get(target);
     if (room.phase !== 'judge' || !me?.alive || !box || g.muted === id || g.exile === id) return;
-    box.set(id, !!live && !(me.role === 'ngo' && !g.powerless && id !== target)); sync();
+    box.set(id, !!live && !(me.role === 'ngo' && !g.powerless && id !== target)); sync(false);
     const voters = living().filter(p => p.online && p.id !== g.muted && p.id !== g.exile);
     if ([...g.judge.values()].every(b => voters.every(p => b.has(p.id)))) execute();
   }
@@ -280,7 +280,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
   function dusk() { g.doom.splice(0).forEach(kill); settle(night); }
   function vote(id, target) {
     if ((id === target && get(id)?.role === 'ngo' && !g.powerless) || g.muted === id || g.exile === id || g.exile === target || room.phase !== 'vote' || !get(id)?.alive || !get(target)?.alive) return;
-    room.votes.set(id, target); sync();
+    room.votes.set(id, target); sync(false);
     if (room.votes.size >= living().filter(p => p.online && p.id !== g.muted && p.id !== g.exile).length) tallyVotes();
   }
   function chat(id, text) {
