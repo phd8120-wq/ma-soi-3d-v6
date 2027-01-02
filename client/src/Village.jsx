@@ -300,8 +300,8 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const index = Object.fromEntries(players.map((p, i) => [p.id, i]));
   const at = (id, r) => { const a = index[id] / n * Math.PI * 2; return [Math.sin(a) * r, Math.cos(a) * r]; };
   const house = id => at(id, R), door = id => at(id, R - 1.9);
-  const modAt = [R * 0.48, -R * 0.32];
-  const stand = p => p.mod ? modAt : night ? door(p.id) : at(p.id, inner); // tất cả người chơi (kể cả bị cáo buộc/đày) giữ đúng một vòng
+  const moderator = players.find(p => p.mod);
+  const stand = p => night ? door(p.id) : at(p.id, inner); // mọi ghế, gồm cả Quản Trò, luôn nằm trên một vòng
   const byId = id => players.find(p => p.id === id);
   const votes = Object.entries(room?.votes || {}).filter(([a, b]) => a in index && b in index);
   const effects = fx.filter(e => e.from in index && e.to in index);
@@ -321,7 +321,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
     <AmazonEnvironment mode={mode} R={R} />
     <Campfire mode={mode} reach={R} />
     {tanner && <Fireworks />}
-    {players.some(p => p.mod) && <Stump p={modAt} h={1} />}
+    {moderator && <Stump p={stand(moderator)} h={1} />}
     {room?.board && <Writer key={room.board.length} />}
     {room?.board && <group position={[0, 0, -3.4]}><mesh position-y={0.8}><cylinderGeometry args={[0.12, 0.14, 1.6, 10]} /><Mat c="#6f4518" /></mesh><RoundedBox args={[2.6, 1.2, 0.18]} radius={0.09} position={[0, 2, 0]}><Mat c="#a86b3c" /></RoundedBox>
       <Html center position={[0, 2, 0.2]} zIndexRange={[5, 0]}><div className="board">{room.board}</div></Html></group>}
