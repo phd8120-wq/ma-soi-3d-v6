@@ -23,6 +23,42 @@ const BONE_LAYOUT = [
   ['RKnee', 'RHip', [0, -0.27, 0]],
   ['RFoot', 'RKnee', [0, -0.25, 0.06]]
 ];
+
+const ROLE_MOTION = {
+  // Pháp thuật / tiên tri: động tác tròn, mềm, tập trung ở đầu và cổ tay.
+  tien_tri:{kind:'mystic',sway:0.65,flow:1.2,skill:1.0}, tien_tri_tap_su:{kind:'mystic',sway:0.9,flow:1.35,skill:0.82},
+  hao_quang:{kind:'mystic',sway:0.7,flow:1.5,skill:1.2}, phu_thuy:{kind:'mystic',sway:0.55,flow:1.1,skill:1.35},
+  phap_su_soi:{kind:'mystic',sway:0.35,flow:1.45,skill:1.5}, ba_dong:{kind:'mystic',sway:1.0,flow:1.1,skill:1.25},
+  muc_su:{kind:'mystic',sway:0.3,flow:0.65,skill:0.75}, giao_chu:{kind:'mystic',sway:0.45,flow:0.8,skill:1.1},
+  // Phòng thủ / sức mạnh: trọng tâm thấp, tay giữ chắc.
+  bao_ve:{kind:'guard',sway:0.25,flow:0.45,skill:1.25}, luc_si:{kind:'guard',sway:0.2,flow:0.3,skill:1.5},
+  hoang_tu:{kind:'regal',sway:0.3,flow:0.5,skill:1.1}, thi_truong:{kind:'regal',sway:0.35,flow:0.55,skill:0.9},
+  quan_tro:{kind:'regal',sway:0.15,flow:0.3,skill:0.5},
+  // Tấn công / săn đuổi: bước dài, vai và thân đổ về trước.
+  soi:{kind:'predator',sway:0.25,flow:0.8,skill:1.35}, soi_con:{kind:'predator',sway:0.5,flow:1.2,skill:1.5},
+  soi_don:{kind:'predator',sway:0.18,flow:0.55,skill:1.45}, soi_trum:{kind:'predator',sway:0.12,flow:0.45,skill:1.6},
+  ma_ca_rong:{kind:'predator',sway:0.28,flow:0.65,skill:1.3}, lai_soi:{kind:'predator',sway:0.4,flow:1.0,skill:1.2},
+  phan_boi:{kind:'predator',sway:0.22,flow:0.6,skill:1.15}, tho_san:{kind:'hunter',sway:0.2,flow:0.7,skill:1.4},
+  con_do:{kind:'brawler',sway:0.5,flow:0.8,skill:1.35}, xui_giuc:{kind:'trickster',sway:1.3,flow:1.5,skill:1.4},
+  // Xã hội / hỗ trợ: cử chỉ rõ và biểu cảm nhiều hơn.
+  cupid:{kind:'performer',sway:1.2,flow:1.5,skill:1.4}, hoa_binh:{kind:'performer',sway:0.8,flow:1.0,skill:0.7},
+  ngo:{kind:'performer',sway:1.5,flow:1.4,skill:0.9}, tam_diem:{kind:'performer',sway:0.7,flow:0.9,skill:0.85},
+  gay_roi:{kind:'performer',sway:1.4,flow:1.35,skill:1.3}, thoi_sao:{kind:'performer',sway:0.9,flow:1.25,skill:1.2},
+  nhan_ban:{kind:'trickster',sway:0.75,flow:1.1,skill:1.1}, say_ruou:{kind:'trickster',sway:1.7,flow:1.6,skill:0.8},
+  chan_doi:{kind:'frail',sway:1.4,flow:0.5,skill:0.65}, con_benh:{kind:'frail',sway:1.5,flow:0.65,skill:0.7},
+  hon_ma:{kind:'spectral',sway:0.45,flow:0.8,skill:1.0}, soi_nguyen:{kind:'spectral',sway:0.35,flow:0.7,skill:1.1},
+  gia_lang:{kind:'elder',sway:0.55,flow:0.4,skill:0.7}, ba_gia:{kind:'elder',sway:0.8,flow:0.55,skill:1.0},
+  dan_lang:{kind:'civilian',sway:0.7,flow:0.85,skill:0.8}
+};
+const ROLE_STYLE = {
+  mystic:{head:0.11,arm:0.16,lean:-0.08}, guard:{head:0.035,arm:0.08,lean:0.10},
+  regal:{head:0.025,arm:0.12,lean:-0.035}, predator:{head:0.07,arm:0.2,lean:0.16},
+  hunter:{head:0.045,arm:0.18,lean:0.08}, brawler:{head:0.08,arm:0.24,lean:0.13},
+  trickster:{head:0.15,arm:0.22,lean:-0.04}, performer:{head:0.16,arm:0.2,lean:-0.06},
+  frail:{head:0.18,arm:0.1,lean:0.18}, spectral:{head:0.06,arm:0.12,lean:-0.12},
+  elder:{head:0.12,arm:0.09,lean:0.12}, civilian:{head:0.07,arm:0.1,lean:0}
+};
+
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // Skin attributes are identical for identical GLB mesh transforms; share these
 // immutable geometries between player clones while keeping each Skeleton private.
@@ -54,14 +90,68 @@ function makePose(name, phase, role) {
     else if (['cupid', 'tien_tri', 'phu_thuy', 'phap_su_soi', 'ba_dong'].includes(role)) { put('LShoulder', 0, 0, -1.75); put('LElbow', -0.55, 0, 0); }
     else if (['soi', 'soi_con', 'soi_don', 'soi_trum', 'ma_ca_rong', 'lai_soi'].includes(role)) { put('Spine', 0.32, 0, -0.08); put('LShoulder', 0, 0, -1.2); put('RShoulder', 0, 0, 1.2); }
   }
+  // Signature cho TẤT CẢ trạng thái: mỗi vai trò có nhịp, biên độ và trọng tâm riêng.
+  const profile = ROLE_MOTION[role] || ROLE_MOTION.dan_lang;
+  const style = ROLE_STYLE[profile.kind] || ROLE_STYLE.civilian;
+  const wave3 = Math.sin(phase * profile.flow + 0.7);
+  const add = (bone, x = 0, y = 0, z = 0) => {
+    p[bone] = (p[bone] || new THREE.Quaternion()).multiply(Q(x, y, z)).normalize();
+  };
+  if (name === 'Idle') {
+    add('Pelvis', 0, wave3 * 0.012 * profile.sway, wave3 * style.lean * 0.12);
+    add('Spine', wave3 * style.lean * 0.08, 0, Math.sin(phase * 0.55) * style.lean * 0.12);
+    add('Head', Math.sin(phase * 0.42 + 0.8) * style.head, 0, wave3 * style.head * 0.45);
+    add('LShoulder', 0, 0, wave3 * style.arm * 0.28);
+    add('RShoulder', 0, 0, -wave3 * style.arm * 0.28);
+  } else if (name === 'Walk' || name === 'Run') {
+    const speed = name === 'Run' ? 1 : 0.58;
+    add('Spine', profile.kind === 'predator' || profile.kind === 'hunter' ? 0.08 : 0, 0, style.lean * 0.18);
+    add('Chest', 0, 0, Math.sin(phase * profile.flow) * 0.045 * profile.sway);
+    add('Head', Math.sin(phase * 0.5) * style.head * 0.3, 0, -Math.sin(phase * profile.flow) * 0.035);
+    add('LShoulder', 0, 0, Math.sin(phase * profile.flow) * style.arm * speed);
+    add('RShoulder', 0, 0, -Math.sin(phase * profile.flow) * style.arm * speed);
+    add('Pelvis', 0, 0, Math.sin(phase * profile.flow) * 0.045 * profile.sway);
+  } else if (name === 'Skill') {
+    add('Spine', style.lean * profile.skill * 0.55, 0, style.lean * 0.35);
+    add('Head', -style.head * 0.65, 0, style.head * 0.35);
+    add('LShoulder', 0, 0, -style.arm * profile.skill * 0.65);
+    add('RShoulder', 0, 0, style.arm * profile.skill * 0.65);
+    if (profile.kind === 'mystic' || profile.kind === 'spectral') {
+      add('LShoulder', Math.sin(phase * 2) * 0.12, 0, -0.12);
+      add('RShoulder', -Math.sin(phase * 2 + 0.8) * 0.12, 0, 0.12);
+    }
+    if (profile.kind === 'guard' || profile.kind === 'brawler') {
+      add('Pelvis', -0.08, 0, 0); add('LKnee', 0.12, 0, 0); add('RKnee', 0.12, 0, 0);
+    }
+    if (profile.kind === 'predator') {
+      add('Spine', 0.18, 0, 0); add('Head', -0.12, 0, 0);
+    }
+  } else if (name === 'Hit') {
+    add('Spine', -0.12 * profile.skill, 0, Math.sin(phase * 2) * 0.12);
+    add('Head', 0.12 + style.head * 0.5, 0, -Math.sin(phase * 2) * 0.1);
+    add('LShoulder', 0, 0, style.arm * 0.45);
+    add('RShoulder', 0, 0, -style.arm * 0.45);
+  } else if (name === 'Fall' || name === 'Death') {
+    const settle = name === 'Death' ? 1 : 0.72;
+    add('Spine', style.lean * settle, 0, profile.kind === 'frail' ? 0.18 : 0.08);
+    add('Head', style.head * settle, 0, style.lean * 0.5);
+    add('LShoulder', 0, 0, -style.arm * settle);
+    add('RShoulder', 0, 0, style.arm * settle);
+    add('LKnee', 0.12 * settle, 0, 0); add('RKnee', -0.1 * settle, 0, 0);
+  } else if (name === 'Victory') {
+    add('Spine', -0.12 * profile.skill, 0, 0);
+    add('Head', -style.head, 0, Math.sin(phase * 2) * style.head);
+    add('LShoulder', 0, 0, -style.arm * 0.7);
+    add('RShoulder', 0, 0, style.arm * 0.7);
+  }
   return p;
 }
 
 function createClips(bones, role) {
   const definitions = [
-    ['Idle', 2.4, 1], ['Walk', 0.82, 1], ['Run', 0.55, 1],
-    ['Skill', 0.9, 1], ['Hit', 0.42, 1], ['Fall', 0.62, 1],
-    ['Death', 1.1, 0], ['Victory', 1.25, 1]
+    ['Idle', 2.4, THREE.LoopRepeat], ['Walk', 0.82, THREE.LoopRepeat], ['Run', 0.55, THREE.LoopRepeat],
+    ['Skill', 0.9, THREE.LoopOnce], ['Hit', 0.42, THREE.LoopOnce], ['Fall', 0.62, THREE.LoopOnce],
+    ['Death', 1.1, THREE.LoopOnce], ['Victory', 1.25, THREE.LoopRepeat]
   ];
   return definitions.map(([name, duration, repeat]) => {
     const tracks = [];
@@ -79,7 +169,7 @@ function createClips(bones, role) {
       tracks.push(new THREE.QuaternionKeyframeTrack(`${boneName}.quaternion`, times, values));
     }
     const clip = new THREE.AnimationClip(name, duration, tracks);
-    clip.userData = { loop: repeat ? THREE.LoopRepeat : THREE.LoopOnce, role };
+    clip.userData = { loop: loopMode, role, signature: ROLE_MOTION[role]?.kind || 'civilian' };
     return clip;
   });
 }
