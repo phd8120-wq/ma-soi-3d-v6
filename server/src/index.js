@@ -129,8 +129,10 @@ io.on('connection', s => {
     const room = current();
     if (!room || room.hostId !== u.id || room.phase !== 'lobby') return;
     const roles = {};
-    for (const [k, r] of Object.entries(ROLES))
+    for (const [k, r] of Object.entries(ROLES)) {
+      if (k === 'dan_lang' && cfg?.roles?.dan_lang === undefined) continue;
       roles[k] = clamp(cfg?.roles?.[k], 0, r.max);
+    }
     const t = cfg?.times ?? {};
     room.config = { reveal: !!cfg?.reveal, roles, times: { night: clamp(t.night, 10, 180), discuss: clamp(t.discuss, 30, 600), vote: clamp(t.vote, 10, 180), defense: clamp(t.defense ?? 15, 5, 60), judge: clamp(t.judge ?? 10, 5, 30) } };
     room.game.sync();
