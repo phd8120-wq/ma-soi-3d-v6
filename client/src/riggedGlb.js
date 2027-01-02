@@ -24,6 +24,9 @@ const BONE_LAYOUT = [
   ['RFoot', 'RKnee', [0, -0.25, 0.06]]
 ];
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+// Skin attributes are identical for identical GLB mesh transforms; share these
+// immutable geometries between player clones while keeping each Skeleton private.
+const skinnedGeometryCache = new Map();
 const Q = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
 
 function makePose(name, phase, role) {
@@ -117,22 +120,28 @@ export function attachCharacterRig(object, role) {
   const meshes = [];
   object.traverse(node => { if (node.isMesh && !node.isSkinnedMesh) meshes.push(node); });
   for (const mesh of meshes) {
-    const geometry = mesh.geometry.clone();
-    const position = geometry.getAttribute('position');
-    const indices = new Uint16Array(position.count * 4);
-    const weights = new Float32Array(position.count * 4);
-    const local = new THREE.Vector3();
-    const candidates = Object.entries(anchors).map(([name, anchor]) => ({ index: BONE_LAYOUT.findIndex(item => item[0] === name), anchor }));
-    for (let i = 0; i < position.count; i++) {
-      local.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix).applyMatrix4(mesh.parent.matrixWorld).applyMatrix4(inverseRoot);
-      const nearest = candidates.map(item => ({ ...item, d: local.distanceToSquared(item.anchor) })).sort((a, b) => a.d - b.d).slice(0, 2);
-      const invA = 1 / Math.max(nearest[0].d, 0.00001), invB = 1 / Math.max(nearest[1].d, 0.00001);
-      const total = invA + invB;
-      indices.set([nearest[0].index, nearest[1].index, 0, 0], i * 4);
-      weights.set([invA / total, invB / total, 0, 0], i * 4);
+    const relativeMatrix = inverseRoot.clone().multiply(mesh.matrixWorld);
+    const geometryKey = mesh.geometry.uuid + ':' + relativeMatrix.elements.map(value => value.toFixed(5)).join(',');
+    let geometry = skinnedGeometryCache.get(geometryKey);
+    if (!geometry) {
+      geometry = mesh.geometry.clone();
+      const position = geometry.getAttribute('position');
+      const indices = new Uint16Array(position.count * 4);
+      const weights = new Float32Array(position.count * 4);
+      const local = new THREE.Vector3();
+      const candidates = Object.entries(anchors).map(([name, anchor]) => ({ index: BONE_LAYOUT.findIndex(item => item[0] === name), anchor }));
+      for (let i = 0; i < position.count; i++) {
+        local.fromBufferAttribute(position, i).applyMatrix4(relativeMatrix);
+        const nearest = candidates.map(item => ({ ...item, d: local.distanceToSquared(item.anchor) })).sort((a, b) => a.d - b.d).slice(0, 2);
+        const invA = 1 / Math.max(nearest[0].d, 0.00001), invB = 1 / Math.max(nearest[1].d, 0.00001);
+        const total = invA + invB;
+        indices.set([nearest[0].index, nearest[1].index, 0, 0], i * 4);
+        weights.set([invA / total, invB / total, 0, 0], i * 4);
+      }
+      geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+      geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+      skinnedGeometryCache.set(geometryKey, geometry);
     }
-    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
-    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
     const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
     skinned.name = mesh.name; skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion);
     skinned.scale.copy(mesh.scale); skinned.matrix.copy(mesh.matrix); skinned.matrixAutoUpdate = mesh.matrixAutoUpdate;
