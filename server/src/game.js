@@ -136,7 +136,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
       const ts = [...new Set(a.targets || [a.target])].filter(i => get(i)?.alive && !isWolf(get(i).role)).slice(0, maxBites());
       if (!ts.length) return;
       g.picks.set(id, ts);
-      if (g.picks.size >= actors().length) endStep();
+      if (g.picks.size >= actors().length) endStep(); else sync();
       return;
     }
     if (s === 'gay_roi') {
@@ -199,7 +199,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
   }
   const end = w => { room.winner = w; g.step = null; phase('ended', 0); };
   function settle(next) {
-    g.afterKey = next === night ? 'night' : 'day';
+    g.afterKey = next === night ? 'night' : next === dusk ? 'dusk' : 'day';
     if (g.hunters.length) {
       g.hunter = g.hunters.shift(); g.step = null;
       return phase('hunter', 20, finishHunter);
@@ -207,7 +207,7 @@ export function createGame(io, room, rnd = randomInt, restoredState = null) {
     const w = winner();
     w ? end(w) : next();
   }
-  function finishHunter() { g.hunter = null; settle(g.afterKey === 'night' ? night : enterDay); }
+  function finishHunter() { g.hunter = null; settle(g.afterKey === 'night' ? night : g.afterKey === 'dusk' ? dusk : enterDay); }
   function enterDay() { g.step = null; phase('day', room.config.times.discuss, voting); }
   function dawn() {
     const bless = v => { const b = v?.blessed; if (b) v.blessed = false; return b; };
