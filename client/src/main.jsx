@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import Village from './Village.jsx';
-import Lobby from './Lobby.jsx';
+const Village = lazy(() => import('./Village.jsx'));
+const Lobby = lazy(() => import('./Lobby.jsx'));
 import Hud from './Hud.jsx';
 import { socket, profile } from './socket.js';
 import { auth, loginGoogle, watchUser } from './firebase.js';
@@ -131,7 +131,7 @@ function App() {
     judged: Object.fromEntries((room.accused || []).map(id => [id, { ...room.judged?.[id], ...(id in myJudge && { [me.id]: myJudge[id] }) }])) } : room;
 
   return <>
-    {!room || room.phase === 'lobby' ? <Backdrop /> : <Village players={room.players} avatars={avatars} night={night} me={me} room={view} fx={fx} onPick={choose} />}
+    {!room || room.phase === 'lobby' ? <Backdrop /> : <Suspense fallback={<div className="scene-loading">Đang tải đấu trường…</div>}><Village players={room.players} avatars={avatars} night={night} me={me} room={view} fx={fx} onPick={choose} /></Suspense>}
     <nav><SoundControl /><button onClick={() => setBook(true)}>Sổ tay sinh tồn cho người mới</button><span className={online ? 'dot ok' : 'dot'} role="status" title={online ? 'Đã kết nối' : 'Đang kết nối'} aria-label={online ? 'Đã kết nối' : 'Đang kết nối'} /></nav>
     {book && <Handbook onClose={() => setBook(false)} />}
     <aside className={!room || room.phase === 'lobby' ? 'full' : 'hud'}>
@@ -148,7 +148,7 @@ function App() {
         <input placeholder="Chọn nơi sinh tồn" title="Mã phòng 6 ký tự" maxLength={6} value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
         <button disabled={code.length !== 6} onClick={() => go('room:join', code)}>Tham gia sinh tồn</button>
       </div>}
-      {room?.phase === 'lobby' && <Lobby room={room} isHost={room.hostId === myId} myId={myId} look={look} onLook={changeLook} avatars={avatars} onError={setError} />}
+      {room?.phase === 'lobby' && <Suspense fallback={null}><Lobby room={room} isHost={room.hostId === myId} myId={myId} look={look} onLook={changeLook} avatars={avatars} onError={setError} /></Suspense>}
       {room && room.phase !== 'lobby' && <Hud room={view} me={me} avatars={avatars} now={now} pick={pick} chat={chat} choose={choose} sent={sent} act={act} judge={judge} poison={poison} setPoison={setPoison} myVote={myVote} onError={setError} />}
       {error && <p role="alert">{error}</p>}
     </aside>
