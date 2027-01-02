@@ -31,7 +31,7 @@ export function saveRoomSnapshots(rooms) {
   })).filter(room => room.game);
 
   const json = JSON.stringify(snapshots);
-  writeQueue = writeQueue.then(async () => {
+  writeQueue = writeQueue.catch(() => {}).then(async () => {
     const target = storePath();
     await mkdir(path.dirname(target), { recursive: true });
     const temporary = target + '.tmp';
