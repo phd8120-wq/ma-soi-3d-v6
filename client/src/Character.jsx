@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF, useAnimations } from '@react-three/drei';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
@@ -140,7 +142,7 @@ Object.assign(LOOK, {
 // Nhân vật được dựng bằng rig procedural hữu cơ; tài nguyên GLB vẫn nằm trong public/models để dùng ở màn chọn nhân vật.
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
+function ProceduralChibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
   const root = useRef(), shade = useRef(), body = useRef(), spine = useRef(), neck = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef();
   const arms = useRef([]), elbows = useRef([]), legs = useRef([]), knees = useRef([]), feet = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
@@ -348,4 +350,138 @@ export function Chibi({ home, action, face, color, role, characterModel, alive, 
       </group>
     </group>
   </group>;
+}
+
+// ----- GLB avatar: mỗi người chơi có một clone độc lập, giữ animation mixer riêng -----
+const ROLE_CLIPS = {
+  tien_tri: 'skill', tien_tri_tap_su: 'skill', bao_ve: 'skill', phu_thuy: 'skill',
+  cupid: 'skill', tho_san: 'skill', muc_su: 'skill', ba_gia: 'skill',
+  giao_chu: 'skill', phap_su_soi: 'skill', ma_ca_rong: 'skill', soi: 'skill',
+  soi_con: 'skill', soi_don: 'skill', soi_trum: 'skill', hoang_tu: 'victory',
+  thi_truong: 'victory', chan_doi: 'fall'
+};
+function RoleAccessory({ role, color }) {
+  const gold = '#ffd166';
+  if (!role) return null;
+  if (role === 'hoang_tu') return <group position={[0, 1.92, 0]}>
+    {[-0.22, 0, 0.22].map(x => <mesh key={x} position={[x, 0.08, 0]} rotation-z={x * -1.5}><coneGeometry args={[0.085, 0.3, 5]} /><meshStandardMaterial color={gold} metalness={0.55} roughness={0.28} /></mesh>)}
+    <mesh position-y={-0.015}><torusGeometry args={[0.25, 0.045, 8, 24]} /><meshStandardMaterial color={gold} metalness={0.6} /></mesh>
+  </group>;
+  if (role === 'bao_ve') return <mesh position={[0.48, 1.0, 0.18]} rotation-y={-0.28} scale={[0.34, 0.43, 0.12]}>
+    <dodecahedronGeometry args={[1, 0]} /><meshPhysicalMaterial color="#4b91c8" metalness={0.5} roughness={0.3} clearcoat={0.5} />
+  </mesh>;
+  if (role === 'cupid') return <group position={[0, 1.25, -0.42]}>
+    <mesh scale={[0.18, 0.18, 0.09]} position={[-0.09, 0.08, 0]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#ff6b9a" emissive="#b51f55" emissiveIntensity={0.5} /></mesh>
+    <mesh scale={[0.18, 0.18, 0.09]} position={[0.09, 0.08, 0]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#ff6b9a" emissive="#b51f55" emissiveIntensity={0.5} /></mesh>
+    <mesh position-y={-0.08} rotation-z={Math.PI}><coneGeometry args={[0.19, 0.29, 3]} /><meshStandardMaterial color="#ff6b9a" /></mesh>
+  </group>;
+  if (['tien_tri','tien_tri_tap_su','hao_quang','phap_su_soi'].includes(role)) return <group position={[0, 1.95, 0]}>
+    <mesh><octahedronGeometry args={[0.16, 0]} /><meshStandardMaterial color={role === 'phap_su_soi' ? '#ba4dff' : '#72e7ff'} emissive={role === 'phap_su_soi' ? '#8b22d0' : '#35c8ff'} emissiveIntensity={1.2} metalness={0.25} roughness={0.2} /></mesh>
+    <mesh rotation-x={Math.PI / 2}><torusGeometry args={[0.28, 0.025, 6, 24]} /><meshStandardMaterial color={color || '#72e7ff'} emissive={color || '#72e7ff'} emissiveIntensity={0.45} /></mesh>
+  </group>;
+  if (['soi','soi_con','soi_don','soi_trum','soi_nguyen'].includes(role)) return <group position={[0, 1.82, -0.02]}>
+    {[-1, 1].map(x => <mesh key={x} position={[x * 0.19, 0.08, 0]} rotation-z={-x * 0.38}><coneGeometry args={[0.12, 0.34, 6]} /><meshStandardMaterial color="#53566a" roughness={0.8} /></mesh>)}
+    <mesh position-y={-0.13}><torusGeometry args={[0.32, 0.025, 6, 24]} /><meshStandardMaterial color="#a51e39" emissive="#77132c" emissiveIntensity={0.4} /></mesh>
+  </group>;
+  if (['phu_thuy','muc_su','giao_chu'].includes(role)) return <group position={[0.5, 0.7, 0.1]}>
+    <mesh rotation-z={0.12}><cylinderGeometry args={[0.035, 0.045, 0.9, 8]} /><meshStandardMaterial color="#76502f" /></mesh>
+    <mesh position-y={0.46}><octahedronGeometry args={[0.14]} /><meshStandardMaterial color={role === 'giao_chu' ? gold : '#9b5de5'} emissive={role === 'giao_chu' ? gold : '#6f2dbd'} emissiveIntensity={0.7} /></mesh>
+  </group>;
+  return <group position={[0, 1.05, 0]}>
+    <mesh><torusGeometry args={[0.43, 0.035, 6, 28]} /><meshStandardMaterial color={color || gold} emissive={color || gold} emissiveIntensity={0.28} /></mesh>
+  </group>;
+}
+function GLBChibi({ home, action, face, color, role, characterModel, alive, party, lift = 0, onClick }) {
+  const { scene, animations } = useGLTF('/models/' + characterModel + '.glb');
+  const model = useMemo(() => {
+    const object = cloneSkeleton(scene);
+    object.traverse(node => {
+      if (!node.isMesh) return;
+      node.castShadow = true; node.receiveShadow = true;
+      if (Array.isArray(node.material)) node.material = node.material.map(m => m.clone());
+      else if (node.material) node.material = node.material.clone();
+    });
+    const box = new THREE.Box3().setFromObject(object);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const scale = 1.82 / Math.max(size.y, 0.001);
+    object.scale.multiplyScalar(scale);
+    object.position.x -= center.x * scale;
+    object.position.y -= box.min.y * scale;
+    object.position.z -= center.z * scale;
+    return object;
+  }, [scene]);
+  const root = useRef(), modelRoot = useRef();
+  const { actions, names } = useAnimations(animations, modelRoot);
+  const motion = useRef({ actionAt: null, from: [...home], to: [...home], start: 0, state: 'Idle', deadAt: null });
+  const [animState, setAnimState] = useState('Idle');
+  useFrame(({ clock }, delta) => {
+    const g = root.current;
+    if (!g) return;
+    const now = clock.elapsedTime;
+    const m = motion.current;
+    const t = action ? Math.max(0, (performance.now() - action.at) / 1000) : 999;
+    const moving = !!(action?.dest && t < RUN);
+    const desired = moving ? action.dest : home;
+    if (m.actionAt !== (action?.at ?? null) || Math.hypot(m.to[0] - desired[0], m.to[1] - desired[1]) > 0.05) {
+      m.actionAt = action?.at ?? null;
+      m.from = [g.position.x, g.position.z]; m.to = [...desired]; m.start = now;
+    }
+    const progress = clamp((now - m.start) / RUN, 0, 1), eased = progress * progress * (3 - 2 * progress);
+    g.position.x = m.from[0] + (m.to[0] - m.from[0]) * eased;
+    g.position.z = m.from[1] + (m.to[1] - m.from[1]) * eased;
+    const look = moving ? desired : face || action?.look || [0, 0];
+    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z);
+    g.rotation.y = THREE.MathUtils.damp(g.rotation.y, yaw, 5.5, Math.min(delta, 0.05));
+    let state = 'Idle';
+    if (!alive) {
+      m.deadAt ??= now;
+      state = now - m.deadAt < 0.7 ? 'Fall' : 'Death';
+    } else {
+      m.deadAt = null;
+      if (party) state = 'Victory';
+      else if (action && t < RUN + ACT) state = action.bad ? 'Hit' : t < RUN ? 'Run' : 'Skill';
+      else if (action && t < RUN + ACT + 0.6) state = 'Hit';
+    }
+    if (state !== m.state) { m.state = state; setAnimState(state); }
+    const phase = now * (state === 'Run' ? 15 : 2.1);
+    const bounce = state === 'Run' ? Math.abs(Math.sin(phase)) * 0.22 : state === 'Victory' ? Math.abs(Math.sin(phase)) * 0.36 : state === 'Idle' ? Math.sin(phase) * 0.045 : 0;
+    g.position.y = bounce + lift;
+    if (modelRoot.current) {
+      modelRoot.current.rotation.x = THREE.MathUtils.damp(modelRoot.current.rotation.x, state === 'Run' ? 0.18 : state === 'Fall' ? 1.0 : state === 'Skill' ? -0.12 : 0, 5, Math.min(delta, 0.05));
+      modelRoot.current.rotation.z = THREE.MathUtils.damp(modelRoot.current.rotation.z, state === 'Run' ? Math.sin(phase) * 0.1 : 0, 5, Math.min(delta, 0.05));
+      const squash = state === 'Run' ? 1 + Math.abs(Math.sin(phase)) * 0.045 : state === 'Hit' ? 0.94 : 1;
+      modelRoot.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+    }
+  });
+  const clipName = names.find(name => new RegExp(animState, 'i').test(name))
+    || names.find(name => /idle|stand|breath/i.test(name)) || names[0];
+  const activeAction = clipName ? actions[clipName] : null;
+  const activeRef = useRef(null);
+  useEffect(() => {
+    if (!activeAction || activeRef.current === activeAction) return;
+    activeAction.reset().fadeIn(0.24).play();
+    activeRef.current?.fadeOut(0.24);
+    activeRef.current = activeAction;
+    return () => activeAction.fadeOut(0.18);
+  }, [activeAction]);
+  return <group ref={root} position={[home[0], lift, home[1]]} onClick={onClick}>
+    <group ref={modelRoot}>
+      <primitive object={model} />
+      <RoleAccessory role={role} color={color} />
+      <mesh position-y={0.035} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.52, 0.025, 6, 28]} />
+        <meshStandardMaterial color={color || '#ef3b4a'} emissive={color || '#ef3b4a'} emissiveIntensity={0.35} />
+      </mesh>
+    </group>
+  </group>;
+}
+
+// Models không có clip nhúng vẫn dùng bộ chuyển động procedural; model lỗi/tải chậm có fallback Chibi.
+export function Chibi(props) {
+  const id = props.characterModel;
+  if (!id || id === 'procedural') return <ProceduralChibi {...props} />;
+  return <Suspense fallback={<ProceduralChibi {...props} />}>
+    <GLBChibi {...props} />
+  </Suspense>;
 }
