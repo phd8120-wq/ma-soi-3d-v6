@@ -430,7 +430,7 @@ function RoleAccessory({ role, color }) {
     <mesh><torusGeometry args={[0.43, 0.035, 6, 28]} /><meshStandardMaterial color={color || gold} emissive={color || gold} emissiveIntensity={0.28} /></mesh>
   </group>;
 }
-function GLBChibi({ home, action, face, color, role, characterModel, alive, party, lift = 0, onClick }) {
+function GLBChibi({ home, action, face, color, role, characterModel, alive, party, hitAt, bagAt, tossed, lift = 0, onClick }) {
   const { scene, animations } = useGLTF('/models/' + characterModel + '.glb');
   const model = useMemo(() => {
     const object = cloneSkeleton(scene);
@@ -451,13 +451,14 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
   }, [scene]);
   const root = useRef(), modelRoot = useRef();
   const { actions, names } = useAnimations(animations, modelRoot);
-  const motion = useRef({ actionAt: null, from: [...home], to: [...home], start: 0, state: 'Idle', deadAt: null });
+  const motion = useRef({ actionAt: null, from: [...home], to: [...home], start: 0, state: 'Idle', deadAt: null, hitAt: null, hitUntil: 0 });
   const [animState, setAnimState] = useState('Idle');
   useFrame(({ clock }, delta) => {
     const g = root.current;
     if (!g) return;
     const now = clock.elapsedTime;
     const m = motion.current;
+    if (hitAt != null && m.hitAt !== hitAt) { m.hitAt = hitAt; m.hitUntil = now + 0.48; }
     const t = action ? Math.max(0, (performance.now() - action.at) / 1000) : 999;
     const travelDistance = action?.dest ? Math.hypot(action.dest[0] - home[0], action.dest[1] - home[1]) : 0;
     const moving = !!(action?.dest && t < RUN);
@@ -480,6 +481,7 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
     } else {
       m.deadAt = null;
       if (party) state = 'Victory';
+      else if (m.hitUntil > now) state = 'Hit';
       else if (action && t < RUN + ACT) state = action.bad ? 'Hit' : t < RUN ? (travelDistance > 4 ? 'Run' : 'Walk') : 'Skill';
       else if (action && t < RUN + ACT + 0.6) state = 'Hit';
     }
@@ -515,6 +517,11 @@ function GLBChibi({ home, action, face, color, role, characterModel, alive, part
     <group ref={modelRoot}>
       <primitive object={model} />
       <RoleAccessory role={role} color={color} />
+      {bagAt != null && <group position={[0, 1.45, 0.08]}>
+        <mesh scale={[0.43, 0.5, 0.42]}><sphereGeometry args={[1, 16, 12]} /><meshStandardMaterial color="#876247" roughness={0.9} /></mesh>
+        <mesh position-y={-0.25} scale={[0.45, 0.08, 0.43]}><torusGeometry args={[1, 0.09, 8, 20]} /><meshStandardMaterial color="#493326" /></mesh>
+      </group>}
+      {tossed && <mesh position={[0, 0.1, 0]} rotation-x={Math.PI / 2}><torusGeometry args={[0.67, 0.035, 6, 24]} /><meshStandardMaterial color="#dc2626" emissive="#dc2626" emissiveIntensity={0.5} /></mesh>}
       <mesh position-y={0.035} rotation-x={Math.PI / 2}>
         <torusGeometry args={[0.52, 0.025, 6, 28]} />
         <meshStandardMaterial color={color || '#ef3b4a'} emissive={color || '#ef3b4a'} emissiveIntensity={0.35} />
