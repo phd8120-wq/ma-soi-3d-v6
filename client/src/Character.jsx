@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
@@ -93,12 +95,50 @@ Object.assign(LOOK, {
   quan_tro: { h: hat('#0f172a', 0.75, 0.4, 0.65), b: <>{coat('#111827')}<P g="box" c="#fff" s={[0.14, 0.4, 0.04]} at={[0, 0.82, 0.43]} /></>, r: stick('#0f172a', '#fde047') }
 });
 
+// GLB nhân vật: scene được clone riêng cho từng người chơi để không dùng chung skeleton/material state.
+const ROLE_MODELS = {
+  dan_lang: 'mr_stumble.glb', tien_tri: 'wizard.glb', tien_tri_tap_su: 'wizard.glb', hao_quang: 'elf.glb',
+  bao_ve: 'soldier.glb', cupid: 'capt_goldheart.glb', con_benh: 'dr_egg.glb', say_ruou: 'tourist.glb',
+  hon_ma: 'skeleton.glb', tho_san: 'ninja.glb', tam_diem: 'mr_stumble.glb', thi_truong: 'king.glb',
+  ba_gia: 'queen.glb', hoa_binh: 'farmer.glb', tham_tu: 'police.glb', hoang_tu: 'king.glb', luc_si: 'warrior_stumble_guys__like.glb',
+  ngo: 'baby_chicken.glb', phu_thuy: 'wizard.glb', muc_su: 'elf.glb', gay_roi: 'punk.glb', phap_su_cam: 'wizard.glb',
+  con_do: 'samurai.glb', xui_giuc: 'banana_guy.glb', soi: 'monster.glb', soi_trum: 'yeti.glb', soi_con: 'pinegator.glb',
+  soi_don: 'zoro_stumble_guys.glb', lai_soi: 'monster.glb', soi_nguyen: 'mr_stumble.glb', phan_boi: 'ninja.glb',
+  phap_su_soi: 'wizard.glb', ma_ca_rong: 'mummy.glb', giao_chu: 'king.glb', nhan_ban: 'mr_stumble.glb',
+  chan_doi: 'skeleton.glb', quan_tro: 'silver_fox.glb'
+};
+
+function GLBAvatar({ file, opacity = 1 }) {
+  const { scene } = useGLTF(`/models/${file}`);
+  const model = useMemo(() => {
+    const cloned = cloneSkeleton(scene);
+    cloned.traverse(obj => {
+      if (!obj.isMesh) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (obj.material) {
+        const apply = m => { const copy = m.clone(); copy.transparent = opacity < 1; copy.opacity = opacity; copy.depthWrite = opacity >= 1; return copy; };
+        obj.material = Array.isArray(obj.material) ? obj.material.map(apply) : apply(obj.material);
+      }
+    });
+    const bounds = new THREE.Box3().setFromObject(cloned);
+    const size = bounds.getSize(new THREE.Vector3());
+    const height = Math.max(size.y, 0.001);
+    const scale = 2.15 / height;
+    cloned.scale.setScalar(scale);
+    const center = bounds.getCenter(new THREE.Vector3());
+    cloned.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    return cloned;
+  }, [scene]);
+  return <primitive object={model} dispose={null} />;
+}
+
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
+export function Chibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
   const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
   const [shown, setShown] = useState(role);
-  const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
+  const modelFile = characterModel || ROLE_MODELS[shown], wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
   useFrame(({ clock }, delta) => {
     const g = root.current, b = body.current, now = clock.elapsedTime, dt = Math.min(delta, 0.1), t = action ? (performance.now() - action.at) / 1000 : 99;
     // khớp nối lò xo: góc đuổi theo tư thế đích, hơi lố rồi nảy lại
@@ -223,7 +263,6 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
       <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
       {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
       {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
-      <group ref={sack} position={[0, 1.6, 0]} visible={false}><P g="cyl" c="#a1865f" s={[0.66, 0.85, 0.66]} /><P g="ring" c="#5c4a32" s={0.62} at={[0, -0.36, 0]} rotation-x={1.57} /></group>
     </group></group>
   </group>;
 }
