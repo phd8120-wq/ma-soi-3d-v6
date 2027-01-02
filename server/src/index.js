@@ -21,6 +21,7 @@ const rooms = new Map();
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(v)) || 0));
 // ảnh đại diện do client nén sẵn (khoảng 35 KB); chỉ nhận ảnh bitmap nhúng base64
+const CHARACTER = /^(procedural|mr_stumble|ninja|samurai|soldier|wizard|tourist|snow|astronaut|farmer|miner|police|fire_fighter|dr_egg|elf|banana_guy|pinegator|yeti|monster|panda|mummy|skeleton|queen|king|capt_goldheart|chicken|baby_chicken|willy_penguin_stumble_guys|lionel_pessi|luis_baller|oliver_kaan|kiara|punk|silver_fox|warrior_stumble_guys__like|zoro_stumble_guys|stumble_guys_mercado_livre)$/;
 const COLOR = /^#[0-9a-f]{6}$/i, AVATAR = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/, AVATAR_MAX = 60000;
 const editable = room => ['lobby', 'ended'].includes(room.phase);
 
@@ -91,15 +92,17 @@ io.on('connection', s => {
     changes.push(now);
     const color = data?.color ?? null, avatar = data?.avatar ?? null;
     if (color !== null && !(typeof color === 'string' && COLOR.test(color))) return reply({ error: 'Màu không hợp lệ' });
+    const character = data?.character ?? 'procedural';
+    if (typeof character !== 'string' || !CHARACTER.test(character)) return reply({ error: 'Nhân vật không hợp lệ' });
     if (avatar !== null && !(typeof avatar === 'string' && avatar.length <= AVATAR_MAX && AVATAR.test(avatar))) return reply({ error: 'Ảnh không hợp lệ hoặc quá lớn' });
-    Object.assign(u, { color: color?.toLowerCase() ?? null, avatar });
+    Object.assign(u, { color: color?.toLowerCase() ?? null, avatar, character });
     const room = current(), p = room?.players.get(u.id);
     if (!p || p.sid !== s.id) return reply({ ok: true });
     if (!editable(room)) return reply({ error: 'Chỉ đổi được ảnh và màu ở sảnh chờ hoặc sau ván.' });
-    const newAvatar = p.avatar !== u.avatar, newColor = p.color !== u.color;
+    const newAvatar = p.avatar !== u.avatar, newColor = p.color !== u.color, newCharacter = p.character !== u.character;
     wear(p);
     if (newAvatar) io.to(room.code).emit('avatar', { id: p.id, data: p.avatar });
-    if (newColor) room.game.sync();
+    if (newColor || newCharacter) room.game.sync();
     reply({ ok: true });
   });
   s.on('room:create', ack => {
