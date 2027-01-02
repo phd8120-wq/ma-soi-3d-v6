@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { play } from './sound.js';
+import { pose, SHOTS } from './poses.js';
+import { spring } from './bounce.js';
 import { WOLVES } from '../../shared/roles.js';
-const { lerp, clamp } = THREE.MathUtils;
+const { clamp } = THREE.MathUtils;
 export const Mat = ({ c, glow, o = 1 }) => <meshStandardMaterial color={c} emissive={glow ? c : '#000'} emissiveIntensity={glow ? 1.4 : 0} transparent={o < 1} opacity={o} />;
 export const Box = ({ s, c, glow, o, ...p }) => <mesh {...p}><boxGeometry args={s} /><Mat c={c} glow={glow} o={o} /></mesh>;
 export const Ball = ({ r, c, glow, o, ...p }) => <mesh {...p}><sphereGeometry args={[r, 20, 20]} /><Mat c={c} glow={glow} o={o} /></mesh>;
@@ -92,13 +95,16 @@ Object.assign(LOOK, {
 });
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
-  const root = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
-  const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null }).current;
+export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, tag, onClick }) {
+  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), plate = useRef(), arms = useRef([]), legs = useRef([]);
+  const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
   const [shown, setShown] = useState(role);
   const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
-  useFrame(({ clock }) => {
-    const g = root.current, now = clock.elapsedTime, t = action ? (performance.now() - action.at) / 1000 : 99;
+  useFrame(({ clock }, delta) => {
+    const g = root.current, b = body.current, now = clock.elapsedTime, dt = Math.min(delta, 0.1), t = action ? (performance.now() - action.at) / 1000 : 99;
+    // khớp nối lò xo: góc đuổi theo tư thế đích, hơi lố rồi nảy lại
+    const sp = (key, target, freq, zeta) => spring((s.sp[key] ??= { x: target, v: 0 }), target, dt, freq, zeta);
+    const kick = v => (s.jelly.v += v); // v < 0: bẹp xuống, v > 0: vươn lên
     const leg = RUN + ACT, n = action?.dest2 ? 2 : 1, second = n > 1 && t >= leg, tl = second ? t - leg : t;
     const busy = t < leg * n + RUN, acting = t < leg * n && tl > RUN && tl < leg;
     const goal = action?.dest && t < leg * n ? (second ? action.dest2 : action.dest) : home;
@@ -107,40 +113,80 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
     const k = clamp((now - s.t0) / RUN, 0, 1), e = k * k * (3 - 2 * k), moving = k < 1 && Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]) > 0.1;
     const bez = i => (1 - e) ** 2 * s.from[i] + 2 * (1 - e) * e * (s.from[i] + s.to[i]) * 0.4 + e * e * s.to[i];
     g.position.x = bez(0); g.position.z = bez(1);
-    const look = moving ? s.to : face || (acting && (second ? action.look2 : action.look)) || [0, 0];
-    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z), diff = Math.atan2(Math.sin(yaw - g.rotation.y), Math.cos(yaw - g.rotation.y));
-    g.rotation.y += diff * 0.18;
+    // kỹ năng tầm xa: đứng yên tại chỗ và quay mặt về mục tiêu ngay, kịp trước khi vật rời tay
+    const move = !moving && action ? pose(action.kind, t, tl, RUN, ACT) : null;
+    const ranged = move && SHOTS.includes(action.kind), next = ranged && t > RUN + 0.35 && action.look2; // Cupid, Du Côn: phát thứ hai
+    const look = moving ? s.to : (ranged && (next || action.look)) || face || (acting && (second ? action.look2 : action.look)) || [0, 0];
+    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z), turned = (s.sp.yaw ??= { x: g.rotation.y, v: 0 });
+    g.rotation.y = spring(turned, turned.x + Math.atan2(Math.sin(yaw - turned.x), Math.cos(yaw - turned.x)), dt, ranged ? 4 : 2.6, ranged ? 0.75 : 0.6);
     // biến hình khi đổi ngày/đêm hoặc đổi vai: nhảy xoay 360°, đổi trang phục giữa chừng
-    if (s.night !== night || (role !== shown && now - s.swap > 1)) { s.night = night; s.swap = now; play('transformPop'); }
+    if (s.night !== night || (role !== shown && now - s.swap > 1)) { s.night = night; s.swap = now; kick(3.5); play('transformPop'); }
     const m = (now - s.swap) / 0.9, spin = m < 1;
     if (role !== shown && (m > 0.5 || !alive)) setShown(role);
-    const swing = moving ? Math.sin(now * 17) : 0;
-    if (moving) play('step');
-    legs.current.forEach((l, i) => l && (l.rotation.x = swing * (i ? -1.1 : 1.1)));
-    arms.current.forEach((a, i) => a && (a.rotation.x = lerp(a.rotation.x, moving ? -swing * (i ? -1.5 : 1.5) : face && i ? -1.6 : acting ? -1.7 + (wolf ? Math.sin(t * 20) : ['seer', 'pi'].includes(action.kind) ? Math.sin(t * 8 + i * 3.14) * 0.6 : 0) : Math.sin(now * 2 + s.seed) * 0.08, 0.35)));
-    arms.current.forEach((a, i) => a && (a.rotation.z = (i ? 1 : -1) * (acting && action.kind === 'seer' ? 0.6 + Math.cos(t * 8) * 0.5 : 0.18)));
-    sack.current.visible = alive && bagAt != null && performance.now() - bagAt > RUN * 1000;
-    head.current.rotation.y = moving || acting || face ? 0 : Math.sin(now * 0.7 + s.seed) * 0.35;
-    eyes.current.scale.y = (now + s.seed) % 3.5 < 0.12 ? 0.1 : 1;
+    // lấy đà khi nhận lệnh, khi xuất phát, khi phanh lại và khi bỏ phiếu
+    if (action && s.actAt !== action.at) { s.actAt = action.at; kick(-2.4); }
+    if (moving !== s.moving) { s.moving = moving; kick(moving ? -2 : -3.2); }
+    const voted = face ? face.join() : '';
+    if (voted !== s.voted) { s.voted = voted; if (voted) kick(-2.2); }
+    // dáng chạy lạch bạch: lắc hông, nhấc chân, mỗi bước chạm đất nhún một cái
+    const swing = moving ? Math.sin(now * 15) : 0, idle = Math.sin(now * 2 + s.seed);
+    if (moving) { play('step'); if (Math.sign(swing) !== s.foot) { s.foot = Math.sign(swing); kick(-1.3); } }
+    legs.current.forEach((l, i) => { if (!l) return; l.rotation.x = swing * (i ? -1.1 : 1.1); l.position.y = 0.42 + Math.max(0, swing * (i ? -1 : 1)) * 0.12; });
     if (!alive) s.died ??= now; else s.died = null;
-    const fall = alive ? 0 : now - s.died, ghost = fall > 1.5, b = body.current;
-    const recoil = acting && action.kind === 'shoot' ? Math.exp(-(t - RUN) * 5) : 0;
-    b.rotation.x = !alive && !ghost ? -1.5 * clamp(fall * 2.5, 0, 1) : lerp(b.rotation.x, moving ? (wolf ? 0.6 : 0.35) : wolf ? 0.22 : -recoil * 0.6, 0.2);
-    b.rotation.y = spin ? m * Math.PI * 2 : 0;
-    const hop = acting && ['wolf', 'guard'].includes(action.kind) ? Math.abs(Math.sin((t - RUN) * 5)) * 0.8 : acting && ['cupid', 'save', 'poison'].includes(action.kind) ? 1.8 : 0;
-    b.position.y = ghost ? Math.min(1.6, (fall - 1.5) * 1.5) + Math.sin(now * 2) * 0.15 : spin ? Math.sin(m * Math.PI) * 1.6 : moving ? Math.abs(swing) * 0.2 : hop + Math.abs(Math.sin(now * 2.4 + s.seed)) * 0.06;
-    head.current.rotation.x = action?.kind === 'alpha' && t < 2.5 ? -0.8 : 0;
-    if (action?.kind === 'turn' && t < 2.5) { b.position.y = -0.3; b.rotation.x = 0.6; }
-    if (party || cheer) arms.current.forEach(a => a && (a.rotation.x = -2.8 + Math.sin(now * 10) * 0.5));
-    if (party) { b.position.y = Math.abs(Math.sin(now * 5)) * 2; b.rotation.y = now * 4; }
-    if (action?.kind === 'drain' && busy) { b.position.y = 1.1 + Math.sin(now * 5) * 0.15; b.rotation.x = 0.45; dust.current.visible = false; } else dust.current.visible = true;
-    const flying = action?.kind === 'drain' && busy && moving;
+    const fall = alive ? 0 : now - s.died, ghost = fall > 1.5;
+
+    /* tư thế đích */
+    let armX = [0, 1].map(i => moving ? swing * (i ? 1.5 : -1.5) : face && i ? -1.6 : acting ? -1.7 + (wolf ? Math.sin(t * 20) : ['seer', 'pi'].includes(action.kind) ? Math.sin(t * 8 + i * 3.14) * 0.6 : 0) : idle * 0.1);
+    let armZ = [0, 1].map(() => moving ? 0.4 + Math.abs(swing) * 0.35 : acting && action.kind === 'seer' ? 0.6 + Math.cos(t * 8) * 0.5 : 0.18 + idle * 0.04);
+    let lean = !alive && !ghost ? -1.5 : moving ? (wolf ? 0.6 : 0.3) : wolf ? 0.22 : 0, roll = swing * 0.15, turn = 0;
+    let headX = moving ? Math.abs(swing) * 0.12 - 0.06 : 0, headY = moving || acting || face ? 0 : Math.sin(now * 0.7 + s.seed) * 0.35;
+    const hop = acting && ['wolf', 'guard'].includes(action.kind) ? Math.abs(Math.sin((t - RUN) * 5)) * 0.8 : 0;
+    let y = ghost ? Math.min(1.6, (fall - 1.5) * 1.5) + Math.sin(now * 2) * 0.15 : spin ? Math.sin(m * Math.PI) * 1.6 : moving ? Math.abs(swing) * 0.24 : hop + Math.abs(Math.sin(now * 2.4 + s.seed)) * 0.06;
+    if (action?.kind === 'alpha' && t < 2.5) headX = -0.8;
+    // tư thế riêng của kỹ năng, ghi đè dáng mặc định ở trên
+    if (move) {
+      armX = move.arm; armZ = move.spread; turn = move.turn || 0; roll = move.roll || 0; y += move.hop || 0; headX = move.nod || 0; headY = move.shake || 0;
+      if (alive) lean = move.lean || 0;
+    }
+    if (action?.kind === 'turn' && t < 2.5) { y = -0.3; lean = 0.6; }
+    if (party || cheer) armX = [0, 1].map(() => -2.8 + Math.sin(now * 10) * 0.5);
+    if (party) y = Math.abs(Math.sin(now * 5)) * 2;
+    const drain = action?.kind === 'drain' && busy;
+    if (drain) { y = 1.1 + Math.sin(now * 5) * 0.15; lean = 0.45; }
+    if (action?.bad && acting) { lean = -1.4; y = 0; }
+    if (lift) y += lift;
+    if (tossed && moving) y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
+    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) headX = -0.8; // tru riêng với trăng
+
+    /* áp vào khớp */
+    arms.current.forEach((a, i) => { if (!a) return; a.rotation.x = sp('ax' + i, armX[i], 5.5, 0.45); a.rotation.z = (i ? 1 : -1) * sp('az' + i, armZ[i], 4.5, 0.4); });
+    const falling = !alive && !ghost;
+    b.rotation.x = sp('lean', lean, falling ? 2.4 : 3.5, falling ? 0.3 : 0.45); // ngã xuống thì nảy lên vài cái
+    b.rotation.z = sp('roll', roll, 5, 0.45);
+    b.rotation.y = spin ? m * Math.PI * 2 : party ? now * 4 : sp('turn', turn, 4, 0.5);
+    b.position.y = y;
+    if (plate.current) plate.current.position.y = 2.55 * size + y * size; // bảng tên nhảy theo đầu
+    head.current.rotation.x = sp('hx', headX, 4, 0.35);
+    head.current.rotation.y = sp('hy', headY, 3.5, 0.5);
+    head.current.rotation.z = sp('hz', -roll * 0.7, 3, 0.25); // đầu to nên lắc trễ theo thân
+
+    /* co giãn như cao su: vươn dài khi bay lên, bẹp khi chạm đất, giữ nguyên thể tích */
+    const vy = dt > 0 ? (y - (s.y ?? y)) / dt : 0;
+    s.y = y;
+    if (y > 0.35 + lift) s.high = true;
+    else if (s.high && y < 0.15 + lift) { s.high = false; kick(-2.2); }
+    const sy = clamp(spring(s.jelly, 1 + clamp(vy * 0.04, -0.14, 0.18) + Math.sin(now * 2.4 + s.seed) * 0.018, dt, 5, 0.26), 0.7, 1.35);
+    b.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
+    const blot = 0.55 * clamp(1 - (y - lift) * 0.2, 0.4, 1); // bóng tròn dưới chân nhỏ lại khi nhảy cao
+    shade.current.scale.set(blot, 0.01, blot);
+
+    /* phụ kiện và hiệu ứng */
+    sack.current.visible = alive && bagAt != null && performance.now() - bagAt > RUN * 1000;
+    eyes.current.scale.y = (now + s.seed) % 3.5 < 0.12 ? 0.1 : 1;
+    const flying = drain && moving;
+    dust.current.visible = !drain;
     body.current.visible = !flying; bats.current.visible = flying;
     if (flying) bats.current.children.forEach((c, i) => { c.position.set(Math.sin(now * 6 + i * 1.3) * 0.7, 1.6 + Math.cos(now * 5 + i) * 0.5, Math.cos(now * 4 + i * 2) * 0.6); c.children.forEach((w, k) => (w.rotation.z = (k ? -1 : 1) * Math.sin(now * 22 + i) * 0.7)); });
-    if (action?.bad && acting) { b.rotation.x = -1.4; b.position.y = 0; }
-    if (lift) b.position.y += lift;
-    if (tossed && moving) b.position.y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
-    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) head.current.rotation.x = -0.8; // tru riêng với trăng
     ring.current.visible = spin;
     if (spin) ring.current.scale.setScalar(0.5 + m * 1.2);
     smoke.current.visible = wolf && m < 1.4;
@@ -148,11 +194,13 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
     dust.current.children.forEach((p, i) => { const f = (now * 2.5 + i / 4) % 1; p.visible = moving; p.position.set((i % 2 ? 0.25 : -0.25), 0.1 + f * 0.4, -0.3 - f); p.scale.setScalar(0.22 * (1 - f)); });
   });
   const look = alive ? LOOK[shown] : null, skin = !alive ? '#eef6ff' : shown === 'ma_ca_rong' ? '#dfe3ee' : wolf ? '#8b8fa8' : '#ffd6b0', fur = wolf ? (shown === 'soi_don' ? '#aab0bd' : '#6b6f85') : color;
-  return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={onClick}>
-    <mesh geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
+  // chạm vào là nhân vật bẹp xuống rồi nảy lên
+  return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={ev => { s.jelly.v -= 4; onClick?.(ev); }}>
+    <mesh ref={shade} geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
     <group ref={ring} visible={false}><P g="ring" c={wolf ? '#d00054' : '#ffe66d'} glow={1.5} s={0.8} at={[0, 0.2, 0]} rotation-x={1.57} /></group>
     <group ref={smoke} visible={false}>{[0, 1, 2, 3, 4, 5].map(i => <P key={i} c={i % 2 ? '#14080c' : '#c9184a'} o={0.55} />)}</group>
     <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} c="#fff" o={0.7} visible={false} />)}</group>
+    {tag && <group ref={plate} position={[0, 2.55, 0]}><Html center zIndexRange={[5, 4]} style={{ pointerEvents: 'none' }}>{tag}</Html></group>}
     <group ref={bats} visible={false}>{[0, 1, 2, 3, 4].map(i => <group key={i}>{[-1, 1].map(x => <group key={x}><P c="#0a0a12" s={[0.24, 0.04, 0.13]} at={[x * 0.2, 0, 0]} /></group>)}</group>)}</group>
     <group scale={size}><group ref={body}>
       <P g="cap" c={fur} o={o} s={[0.4, 0.3, 0.36]} at={[0, 0.72, 0]} />
@@ -173,6 +221,9 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
         <P g="cap" c="#3b4a78" o={o} s={[0.14, 0.13, 0.14]} at={[0, -0.15, 0]} /><P c="#22223b" o={o} s={[0.17, 0.11, 0.24]} at={[0, -0.31, 0.06]} /></group>)}
       {wolf && <><P c="#c5c8d6" s={[0.42, 0.2, 0.4]} at={[0, 1, 0]} /><P g="cone" c="#6b6f85" s={[0.18, 0.7, 0.18]} at={[0, 0.6, -0.55]} rotation-x={-2.1} /></>}
       {look?.b}{look?.k}
+      {/* khăn quàng đúng màu lều, sói hay đổi trang phục vẫn nhận ra chủ lều */}
+      <P g="ring" c={color} o={o} s={wolf ? 0.45 : 0.4} at={[0, 0.98, 0]} rotation-x={1.57} />
+      <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
       {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
       {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
       <group ref={sack} position={[0, 1.6, 0]} visible={false}><P g="cyl" c="#a1865f" s={[0.66, 0.85, 0.66]} /><P g="ring" c="#5c4a32" s={0.62} at={[0, -0.36, 0]} rotation-x={1.57} /></group>

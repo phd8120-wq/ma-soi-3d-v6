@@ -16,10 +16,10 @@ export function createGame(io, room, rnd = randomInt) {
     io.to(room.code).emit('room:state', {
       code: room.code, hostId: room.hostId, phase: room.phase, step: g.step, day: room.day, winner: room.winner,
       msLeft: Math.max(0, room.endsAt - Date.now()), config: room.config, lynched: g.lynched, board: g.board, exile: room.phase === 'night' ? null : g.exile, extra: room.phase === 'ended' && room.winner === 'dan' && g.hood?.every(i => !get(i)?.alive) ? 'Du Côn cũng thắng' : null, muted: room.phase === 'night' ? null : g.muted, double: g.double,
-      accused: room.phase === 'judge' ? g.accused : [],
+      accused: ['chosen', 'defense', 'judge'].includes(room.phase) ? g.accused : [],
       judged: room.phase === 'judge' ? Object.fromEntries([...g.judge].map(([k, v]) => [k, Object.fromEntries(v)])) : {},
       votes: room.phase === 'vote' ? Object.fromEntries(room.votes) : {},
-      players: all().map(p => ({ id: p.id, name: p.name, photo: p.photo, online: p.online, alive: p.alive,
+      players: all().map(p => ({ id: p.id, name: p.name, photo: p.photo, color: p.color, online: p.online, alive: p.alive,
         mod: p.role === 'quan_tro', mayor: p.alive && p.role === 'thi_truong', revealed: g.revealed?.has(p.id),
         role: room.phase === 'ended' || g.revealed?.has(p.id) || (!p.alive && room.config.reveal) ? p.role : undefined }))
     });
@@ -217,7 +217,9 @@ export function createGame(io, room, rnd = randomInt) {
     g.accused = sorted.slice(0, k).filter(e => e[1] > (sorted[k]?.[1] ?? 0)).map(e => e[0]); g.double = false;
     g.judge = new Map(g.accused.map(id => [id, new Map()]));
     if (!g.accused.length) return execute();
-    phase('judge', room.config.times.vote, execute);
+    const defense = room.config.times.defense;
+    if (!defense) return phase('judge', room.config.times.vote, execute);
+    phase('chosen', 3, () => phase('defense', defense, () => phase('judge', 10, execute)));
   }
   function judge(id, target, live) {
     const me = get(id), box = g.judge?.get(target);
@@ -268,12 +270,14 @@ export function createGame(io, room, rnd = randomInt) {
       }
     }
     if (room.phase === 'night' && me.alive && isWolf(me.role))
-      return all().filter(p => isWolf(p.role)).forEach(p => io.to(p.sid).emit('chat', { name: me.name, text, wolf: true }));
+      return all().filter(p => isWolf(p.role)).forEach(p => io.to(p.sid).emit('chat', { id, name: me.name, text, wolf: true }));
     const ghost = !me.alive && !['lobby', 'ended'].includes(room.phase);
+    // lúc ra giàn và biện minh, trong số người sống chỉ bị cáo được nói
+    if (!ghost && ['chosen', 'defense'].includes(room.phase) && !g.accused.includes(id)) return;
     const medium = room.phase === 'night' && me.alive && me.role === 'ba_dong' && !g.powerless;
     if (!ghost && !medium && (room.phase === 'night' || g.muted === id)) return;
     all().filter(p => !(ghost || medium) || !p.alive || p === me || (room.phase === 'night' && p.role === 'ba_dong'))
-      .forEach(p => io.to(p.sid).emit('chat', { name: me.name, text, ghost }));
+      .forEach(p => io.to(p.sid).emit('chat', { id, name: me.name, text, ghost }));
   }
   function start(fixed) {
     const list = all(), n = list.length, cfg = fillVillagers(room.config.roles, n);

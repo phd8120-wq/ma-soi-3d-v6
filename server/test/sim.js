@@ -83,6 +83,10 @@ test('Còn phe thứ ba thì ván tiếp tục', `soi soi chan_doi ${V} ${V}`, s
 test('Bảo Vệ: A, B, rồi lại A', `bao_ve soi ${V} ${V} ${V} ${V} ${V} ${V}`, s => {
   const guard = v => { s.until('night', 'bao_ve'); s.act(0, v); const ok = s.g().guard === 'p' + v; return ok; };
   const a = guard(2); s.lynch(5); const b = guard(3); s.lynch(6); return a && b && guard(2); });
+test('Biện minh: chỉ bị cáo được nói, rồi phán quyết 10 giây', `soi ${V} ${V} ${V} ${V}`, s => {
+  s.room.config.times.defense = 15; s.until('vote'); ['p0', 'p1', 'p2', 'p3', 'p4'].forEach(v => s.game.vote(v, 'p1'));
+  if (s.room.phase !== 'chosen' || !s.until('defense') || !s.until('judge') || s.room.endsAt - Date.now() !== 10000) return false;
+  s.judgeAll(true); s.until('night'); return s.P(1).alive; });
 test('Hoàng Tử miễn treo cổ đúng một lần', `soi hoang_tu ${V} ${V} ${V} ${V}`, s => {
   s.lynch(1); const a = s.P(1).alive; s.lynch(1); return a && !s.P(1).alive; });
 
