@@ -11,8 +11,8 @@ const rng = seed => n => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(see
 
 function setup(n, rnd, roles = {}) {
   timers = []; clock = 0;
-  const me = {}, fxs = [];
-  const io = { to: t => ({ emit: (ev, d) => { if (ev === 'game:me') me[t] = d; if (ev === 'game:fx') fxs.push({ to: t, ...d }); } }) };
+  const me = {}, fxs = [], chats = [];
+  const io = { to: t => ({ emit: (ev, d) => { if (ev === 'game:me') me[t] = d; if (ev === 'game:fx') fxs.push({ to: t, ...d }); if (ev === 'chat') chats.push({ to: t, ...d }); } }) };
   const players = new Map(Array.from({ length: n }, (_, i) => ['p' + i, { id: 'p' + i, sid: 'p' + i, name: 'P' + i, online: true, alive: true }]));
   const room = { code: 'SIM', hostId: 'p0', players, votes: new Map(), phase: 'lobby', day: 0, endsAt: 0,
     config: { reveal: true, roles, times: { night: 40, discuss: 120, vote: 30 } } };
@@ -23,7 +23,7 @@ function setup(n, rnd, roles = {}) {
   const bite = (w, v) => { until('night', 'soi'); act(w, v); };
   const lynch = t => { until('vote'); [...players.values()].filter(p => p.alive).forEach(p => game.vote(p.id, 'p' + (p.id === 'p' + t ? (t + 1) % n : t))); if (room.phase === 'chosen') { until('defense'); until('judge'); judgeAll(false); } else if (room.phase === 'judge') judgeAll(false); until('verdict'); tick(); };
   const judgeAll = live => { const list = [...g().accused]; for (const t2 of list) for (const p of players.values()) if (p.alive) game.judge(p.id, t2, live); };
-  return { room, game, me, fxs, P, g, until, act, bite, lynch, judgeAll };
+  return { room, game, me, fxs, chats, P, g, until, act, bite, lynch, judgeAll };
 }
 
 /* ---------- 1. Kịch bản cố định cho các tương tác ---------- */
@@ -85,7 +85,10 @@ test('Bảo Vệ: A, B, rồi lại A', `bao_ve soi ${V} ${V} ${V} ${V} ${V} ${V
   const a = guard(2); s.lynch(5); const b = guard(3); s.lynch(6); return a && b && guard(2); });
 test('Biện minh: chỉ bị cáo được nói, rồi phán quyết 10 giây', `soi ${V} ${V} ${V} ${V}`, s => {
   s.room.config.times.defense = 15; s.until('vote'); ['p0', 'p1', 'p2', 'p3', 'p4'].forEach(v => s.game.vote(v, 'p1'));
-  if (s.room.phase !== 'chosen' || !s.until('defense') || !s.until('judge') || s.room.endsAt - Date.now() !== 10000) return false;
+  if (s.room.phase !== 'chosen' || !s.until('defense')) return false;
+  s.game.chat('p0', 'Tôi không phải người bị cáo buộc'); s.game.chat('p1', 'Tôi vô tội, xin hãy tha cho tôi');
+  if (s.chats.some(m => m.id === 'p0') || !s.chats.some(m => m.id === 'p1')) return false;
+  if (!s.until('judge') || s.room.endsAt - Date.now() !== 10000) return false;
   s.judgeAll(true); s.until('night'); return s.P(1).alive; });
 test('Hoàng Tử miễn treo cổ đúng một lần', `soi hoang_tu ${V} ${V} ${V} ${V}`, s => {
   s.lynch(1); const a = s.P(1).alive; s.lynch(1); return a && !s.P(1).alive; });
