@@ -45,6 +45,8 @@ export const ROLES = {
 };
 export const fillVillagers=(cfg,n)=>{
   const special=Object.entries(cfg).reduce((s,[k,v])=>s+(k==='dan_lang'?0:v),0);
-  return {...cfg,dan_lang:Math.max(0,n-special)};
+  // Chưa cấu hình Dân Làng: tự lấp đủ số người. Khi host đặt số lượng, tôn trọng lựa chọn (tối đa 15).
+  const villagers = cfg.dan_lang === undefined ? Math.max(0,n-special) : Math.min(15,Math.max(0,Number(cfg.dan_lang)||0));
+  return {...cfg,dan_lang:villagers};
 };
 export const balance=cfg=>Object.entries(cfg).reduce((s,[k,v])=>s+ROLES[k].pt*v,0);
