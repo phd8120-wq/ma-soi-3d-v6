@@ -19,7 +19,7 @@ export function createGame(io, room, rnd = randomInt) {
       accused: room.phase === 'judge' ? g.accused : [],
       judged: room.phase === 'judge' ? Object.fromEntries([...g.judge].map(([k, v]) => [k, Object.fromEntries(v)])) : {},
       votes: room.phase === 'vote' ? Object.fromEntries(room.votes) : {},
-      players: all().map(p => ({ id: p.id, name: p.name, photo: p.photo, color: p.color, online: p.online, alive: p.alive,
+      players: all().map(p => ({ id: p.id, name: p.name, photo: p.photo, color: p.color, character: p.character || 'procedural', online: p.online, alive: p.alive,
         mod: p.role === 'quan_tro', mayor: p.alive && p.role === 'thi_truong', revealed: g.revealed?.has(p.id),
         role: room.phase === 'ended' || g.revealed?.has(p.id) || (!p.alive && room.config.reveal) ? p.role : undefined }))
     });
