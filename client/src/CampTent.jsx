@@ -36,11 +36,15 @@ const knob = (at, r, color) => part(new THREE.SphereGeometry(r, 8, 6).translate(
 function surface(u, t) {
   const x = -Math.cos(Math.PI * u), y = Math.max(0, 1 - Math.abs(x) ** 1.7) ** 0.8;
   const round = t < 0.45 ? Math.sqrt(Math.max(0, 1 - ((0.45 - t) / 0.45) ** 2)) : 1; // đuôi bo tròn
-  const puff = 1 + 0.07 * Math.abs(Math.sin(Math.PI * 3 * u)) + 0.035 * Math.sin(Math.PI * t); // ba múi vải căng phồng
-  return v3(x * W * puff * round, y * H * puff * round ** 0.8, BACK + (FRONT - BACK) * t);
+  const puff = 1 + 0.065 * Math.abs(Math.sin(Math.PI * 3 * u)) + 0.026 * Math.sin(Math.PI * t);
+  const belly = Math.sin(Math.PI * t) * Math.pow(Math.max(0, 1 - Math.abs(x)), 1.3);
+  const sag = 0.072 * belly + 0.014 * Math.sin(u * Math.PI * 10 + t * 4.5) * belly;
+  const crease = 0.012 * Math.sin(u * Math.PI * 20 + t * 3.2) * Math.sin(Math.PI * t) * Math.pow(Math.sin(Math.PI * u), 1.4);
+  const ripple = 0.012 * Math.sin(u * Math.PI * 6 + t * 8) * Math.sin(Math.PI * t) * Math.sin(Math.PI * u);
+  return v3(x * W * puff * round + ripple, y * H * puff * round ** 0.8 - sag + crease, BACK + (FRONT - BACK) * t);
 }
 function shell(color) {
-  const NU = 30, NT = 14, pos = [], uv = [], col = [], index = [], light = mix(color, '#ffffff', 0.22), base = new THREE.Color(color);
+  const NU = 56, NT = 30, pos = [], uv = [], col = [], index = [], light = mix(color, '#ffffff', 0.22), base = new THREE.Color(color);
   for (let j = 0; j <= NT; j++) for (let i = 0; i <= NU; i++) {
     const u = i / NU, t = (j / NT) ** 1.4;
     pos.push(...surface(u, t).toArray()); uv.push(u * 4, t * 2);
@@ -76,14 +80,13 @@ function buildCloth(color) {
     part(new THREE.ShapeGeometry(front).translate(0, 0, FRONT - 0.01), mix(color, '#fff2d8', 0.45)),
     tube(u => surface(u, 1), 0.085, accent), knob([-W, 0.03, FRONT], 0.1, accent), knob([W, 0.03, FRONT], 0.1, accent), // viền cửa mập mạp
     tube(t => surface(1 / 3, 0.04 + t * 0.96), 0.032, accent), tube(t => surface(2 / 3, 0.04 + t * 0.96), 0.032, accent), // đường may
+    ...[0.18, 0.27, 0.73, 0.82].map(u => tube(t => surface(u, 0.08 + t * 0.84), 0.012, deep)), // nếp gấp chìm trên vải
     flap(-1, color), flap(1, color),
     ...[-1, 1].map(x => part(new THREE.TorusGeometry(0.1, 0.035, 8, 16).translate(x * 0.57, 0.5, FRONT + 0.11), accent)), // dây buộc rèm
     // túi ngủ cuộn tròn cạnh cửa
     part(new THREE.CapsuleGeometry(0.17, 0.34, 6, 12).rotateZ(Math.PI / 2).rotateY(0.35).translate(-0.98, 0.17, FRONT + 0.42), deep),
     ...[-0.14, 0.14].map(x => part(new THREE.TorusGeometry(0.175, 0.025, 8, 16).rotateY(Math.PI / 2 + 0.35).translate(-0.98 + x * 0.94, 0.17, FRONT + 0.42 - x * 0.34), accent)),
-    // nắp và đế đèn lồng
-    part(new THREE.ConeGeometry(0.17, 0.13, 12).translate(0, 1.62, FRONT + 0.34), color),
-    part(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 12).translate(0, 1.31, FRONT + 0.34), color)
+    // đèn lồng được tách riêng để đung đưa dưới dây treo
   ]);
 }
 const cache = new Map();
@@ -140,7 +143,7 @@ const SIGN = { background: 'linear-gradient(#9a6034,#6f4020)', color: '#fff6e0',
 
 export default function CampTent({ position, name, color, lit, onClick }) {
   const a = assets(), cloth = useMemo(() => clothFor(color), [color]);
-  const puff = useRef(), flag = useRef(), glass = useRef(), door = useRef(), halo = useRef(), pool = useRef();
+  const puff = useRef(), flag = useRef(), lantern = useRef(), glass = useRef(), door = useRef(), halo = useRef(), pool = useRef();
   const s = useRef({ jelly: { x: 0, v: 0 }, on: lit ? 1 : 0, seed: Math.random() * 9 }).current;
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime, dt = Math.min(delta, 0.05);
@@ -148,6 +151,9 @@ export default function CampTent({ position, name, color, lit, onClick }) {
     const j = spring(s.jelly, 0, dt, 3, 0.18) + Math.sin(t * 1.7 + s.seed) * 0.008;
     puff.current.scale.set(1 - j * 0.6, 1 + j, 1 - j * 0.6);
     flag.current.rotation.y = -0.5 + Math.sin(t * 4 + s.seed) * 0.4;
+    // đèn lồng có quán tính, trễ nhẹ theo nhịp gió
+    lantern.current.rotation.z = Math.sin(t * 1.55 + s.seed) * 0.075 + Math.sin(t * 2.7 + s.seed * 0.4) * 0.018;
+    lantern.current.rotation.x = Math.cos(t * 1.25 + s.seed) * 0.045;
     // đèn lồng sáng dần khi trời tối
     s.on = THREE.MathUtils.damp(s.on, lit ? 1 : 0, 2.5, dt);
     const flicker = s.on * (0.93 + Math.sin(t * 9 + s.seed * 3) * 0.07);
@@ -162,11 +168,25 @@ export default function CampTent({ position, name, color, lit, onClick }) {
     onPointerOver={e => { e.stopPropagation(); touch(0.9); document.body.style.cursor = 'pointer'; }}
     onPointerOut={() => (document.body.style.cursor = '')}>
     <group ref={puff}>
-      <mesh geometry={cloth} material={a.cloth} />
-      <mesh geometry={a.gear} material={a.wood} />
+      <mesh geometry={cloth} material={a.cloth} castShadow receiveShadow />
+      <mesh geometry={a.gear} material={a.wood} castShadow receiveShadow />
       <mesh geometry={a.door}><meshStandardMaterial ref={door} color="#3a2418" emissive="#ff9a2e" emissiveIntensity={0} roughness={1} /></mesh>
       <mesh ref={flag} geometry={a.flag} position={[0, H + 0.5, -0.3]}><meshStandardMaterial color={color} side={THREE.DoubleSide} /></mesh>
-      <mesh position={[0, 1.46, FRONT + 0.34]} scale={[1, 1.15, 1]}><sphereGeometry args={[0.13, 14, 12]} /><meshStandardMaterial ref={glass} color="#fff0c2" emissive="#ffb733" toneMapped={false} /></mesh>
+    </group>
+    {/* thảm dệt trước cửa, có viền và hoa văn trung tâm */}
+    <group position={[0, 0, FRONT + 0.55]}>
+      <mesh position-y={0.055} castShadow receiveShadow><boxGeometry args={[1.62, 0.075, 1.04, 1, 1, 1]} /><meshStandardMaterial color="#815334" roughness={0.98} /></mesh>
+      <mesh position-y={0.096}><boxGeometry args={[1.44, 0.012, 0.86]} /><meshStandardMaterial color={mix(color, '#b98a53', 0.58)} roughness={1} /></mesh>
+      <mesh position-y={0.105} rotation-x={-Math.PI / 2}><ringGeometry args={[0.16, 0.21, 4]} /><meshStandardMaterial color="#f0d49a" roughness={1} /></mesh>
+      {[-0.76, 0.76].map(x => <group key={x}>{Array.from({ length: 7 }, (_, i) => <mesh key={i} position={[x, 0.095, -0.39 + i * 0.13]} rotation-y={Math.PI / 2}><boxGeometry args={[0.1, 0.018, 0.018]} /><meshStandardMaterial color="#d8b27a" /></mesh>)}</group>)}
+    </group>
+    {/* đèn lồng nhiều lớp treo trên dây, dao động theo gió */}
+    <group ref={lantern} position={[0, 1.66, FRONT + 0.34]}>
+      <mesh position-y={-0.045}><torusGeometry args={[0.12, 0.025, 7, 16]} /><meshStandardMaterial color="#73502d" metalness={0.25} roughness={0.55} /></mesh>
+      <mesh position-y={-0.2} scale={[0.83, 1.18, 0.83]}><sphereGeometry args={[0.13, 14, 12]} /><meshStandardMaterial ref={glass} color="#fff0c2" emissive="#ffb733" toneMapped={false} roughness={0.2} /></mesh>
+      <mesh position-y={-0.36}><cylinderGeometry args={[0.105, 0.13, 0.055, 12]} /><meshStandardMaterial color="#81552f" metalness={0.25} roughness={0.55} /></mesh>
+      <mesh position-y={-0.075}><coneGeometry args={[0.16, 0.12, 12]} /><meshStandardMaterial color={color} roughness={0.7} /></mesh>
+      <mesh position-y={-0.39}><coneGeometry args={[0.13, 0.12, 12]} /><meshStandardMaterial color="#76502d" roughness={0.7} /></mesh>
     </group>
     <sprite ref={halo} position={[0, 1.46, FRONT + 0.4]} scale={1.5}><spriteMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></sprite>
     <mesh ref={pool} position={[0, 0.045, FRONT + 0.75]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.25, 24]} /><meshBasicMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>

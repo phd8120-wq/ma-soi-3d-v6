@@ -1,7 +1,7 @@
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useEffect, useState, useMemo, useLayoutEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Html, Line, RoundedBox } from '@react-three/drei';
-import { Object3D, Color, NeutralToneMapping, RingGeometry, BufferAttribute, MathUtils } from 'three';
+import { Object3D, Color, NeutralToneMapping, RingGeometry, BufferAttribute, MathUtils, CylinderGeometry, SphereGeometry, BoxGeometry } from 'three';
 import { play } from './sound.js';
 import AmazonEnvironment from './AmazonEnvironment.jsx';
 import Campfire from './Campfire.jsx';
@@ -23,6 +23,140 @@ function Clearing({ R, inner }) {
   }, [R, inner]);
   useEffect(() => () => geo.dispose(), [geo]);
   return <mesh geometry={geo} rotation-x={-Math.PI / 2} receiveShadow><meshStandardMaterial vertexColors roughness={0.9} /></mesh>;
+}
+
+/* ---------- sân đá cổ nhiều lớp ---------- */
+const STONE_GEO = new CylinderGeometry(0.94, 1.04, 1, 7, 1);
+const MOSS_GEO = new SphereGeometry(1, 9, 6);
+const RUNE_POST_GEO = new CylinderGeometry(0.13, 0.22, 1.46, 8, 3);
+const RUNE_CAP_GEO = new SphereGeometry(1, 9, 7);
+const RUNE_BAR_GEO = new BoxGeometry(0.19, 0.026, 0.018);
+const instanceObject = new Object3D(), instanceTint = new Color();
+
+function InstanceLayer({ items, geometry, roughness = 0.92, metalness = 0 }) {
+  const ref = useRef();
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    items.forEach(({ p, s, c, r = [0, 0, 0] }, i) => {
+      instanceObject.position.set(...p);
+      instanceObject.scale.set(...s);
+      instanceObject.rotation.set(...r);
+      instanceObject.updateMatrix();
+      mesh.setMatrixAt(i, instanceObject.matrix);
+      mesh.setColorAt(i, instanceTint.set(c));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [items]);
+  return <instancedMesh ref={ref} args={[geometry, undefined, items.length]} castShadow receiveShadow>
+    <meshStandardMaterial roughness={roughness} metalness={metalness} />
+  </instancedMesh>;
+}
+
+function makePavers(radius) {
+  const items = [], moss = [], bands = Math.max(2, Math.ceil((radius - 2.65) / 0.82));
+  const stones = ['#777d75', '#85877a', '#969487', '#777f72', '#a19a88', '#687568', '#898d82'];
+  for (let band = 0; band < bands; band++) {
+    const r0 = 2.95 + band * 0.82;
+    if (r0 > radius - 0.18) break;
+    const count = Math.max(14, Math.round(Math.PI * 2 * r0 / 0.79));
+    for (let i = 0; i < count; i++) {
+      const seed = Math.sin((band + 3) * 91.7 + i * 17.13) * 43758.5;
+      const rand = seed - Math.floor(seed);
+      const a = (i + (band % 2) * 0.5) / count * Math.PI * 2 + (rand - 0.5) * 0.018;
+      const r = r0 + (rand - 0.5) * 0.12;
+      const y = 0.11 + (Math.sin(i * 7.1 + band * 2.3) * 0.018);
+      const scaleX = 0.42 + rand * 0.07, scaleZ = 0.36 + (1 - rand) * 0.08;
+      items.push({ p: [Math.sin(a) * r, y, Math.cos(a) * r], s: [scaleX, 0.16 + rand * 0.055, scaleZ], c: stones[(i * 3 + band * 2) % stones.length], r: [Math.sin(i * 2.7) * 0.025, a + rand * 0.5, Math.cos(i * 1.9) * 0.025] });
+      if ((i + band) % 3 === 0) {
+        const ma = a + (rand - 0.5) * 0.09, mr = r + (rand - 0.5) * 0.34;
+        moss.push({ p: [Math.sin(ma) * mr, 0.205 + rand * 0.012, Math.cos(ma) * mr], s: [0.12 + rand * 0.12, 0.018, 0.065 + rand * 0.045], c: ['#315d3d', '#426d42', '#527c49'][i % 3], r: [0, ma, (rand - 0.5) * 0.2] });
+      }
+    }
+  }
+  const rim = [];
+  const rimCount = Math.max(28, Math.round(Math.PI * 2 * radius / 0.72));
+  for (let i = 0; i < rimCount; i++) {
+    const a = i / rimCount * Math.PI * 2, j = Math.sin(i * 4.7) * 0.04;
+    rim.push({ p: [Math.sin(a) * (radius + 0.14 + j), 0.16, Math.cos(a) * (radius + 0.14 + j)], s: [0.5, 0.25, 0.34], c: i % 3 ? '#777d72' : '#989583', r: [0, a, 0] });
+  }
+  return { items, moss, rim };
+}
+
+function SummoningCircle({ mode }) {
+  const outer = useRef(), inner = useRef(), sigils = useRef([]), pulse = useRef(0);
+  useFrame(({ clock }, dt) => {
+    pulse.current = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 1.45);
+    const night = mode === 'night' || mode === 'omen';
+    const k = night ? 0.26 + pulse.current * 0.34 : 0.09 + pulse.current * 0.1;
+    if (outer.current) outer.current.material.opacity = k;
+    if (inner.current) inner.current.material.opacity = k * 0.75;
+    sigils.current.forEach((m, i) => { if (m) m.material.opacity = k * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 2.1 + i)); });
+  });
+  return <group position={[0, 0.19, 0]}>
+    <mesh ref={outer} rotation-x={Math.PI / 2}><torusGeometry args={[2.55, 0.035, 8, 96]} /><meshBasicMaterial color="#70e7bd" transparent opacity={0.2} toneMapped={false} depthWrite={false} /></mesh>
+    <mesh ref={inner} rotation-x={Math.PI / 2}><torusGeometry args={[2.28, 0.022, 8, 96]} /><meshBasicMaterial color="#f3ca70" transparent opacity={0.12} toneMapped={false} depthWrite={false} /></mesh>
+    {Array.from({ length: 12 }, (_, i) => {
+      const a = i / 12 * Math.PI * 2;
+      return <group key={i} position={[Math.sin(a) * 2.42, 0.018, Math.cos(a) * 2.42]} rotation-y={a}>
+        <mesh ref={e => (sigils.current[i] = e)}><boxGeometry args={[0.27, 0.018, 0.055]} /><meshBasicMaterial color="#b8f1b3" transparent opacity={0.16} toneMapped={false} /></mesh>
+        <mesh position={[0, 0.002, 0.105]} rotation-y={Math.PI / 4}><boxGeometry args={[0.11, 0.016, 0.045]} /><meshBasicMaterial color="#c7a96a" /></mesh>
+      </group>;
+    })}
+  </group>;
+}
+
+function AncientArena({ inner, R, mode }) {
+  // sàn đá vươn tới vòng di chuyển ban đêm nhưng vẫn chừa chỗ cho lều quanh rìa
+  const radius = Math.max(5.15, inner + 1.65, R - 2.15);
+  const layout = useMemo(() => makePavers(radius), [radius]);
+  return <group>
+    <mesh position-y={0.025} rotation-x={-Math.PI / 2} receiveShadow>
+      <circleGeometry args={[2.98, 72]} /><meshStandardMaterial color="#726e5d" roughness={1} />
+    </mesh>
+    <InstanceLayer items={layout.items} geometry={STONE_GEO} />
+    <InstanceLayer items={layout.moss} geometry={MOSS_GEO} roughness={1} />
+    <InstanceLayer items={layout.rim} geometry={STONE_GEO} roughness={0.96} />
+    <mesh position-y={0.045} rotation-x={-Math.PI / 2}>
+      <ringGeometry args={[radius + 0.38, radius + 0.72, 96]} /><meshStandardMaterial color="#4a5545" roughness={1} />
+    </mesh>
+    <mesh position-y={0.065} rotation-x={-Math.PI / 2}>
+      <ringGeometry args={[radius + 0.82, radius + 1.02, 96]} /><meshStandardMaterial color="#65735a" roughness={1} />
+    </mesh>
+    <mesh position={[0, 0.17, 0]} rotation-x={Math.PI / 2}>
+      <torusGeometry args={[radius + 0.55, 0.085, 6, 96]} /><meshStandardMaterial color="#52624d" roughness={0.95} />
+    </mesh>
+    <mesh position={[0, 0.13, 0]} rotation-x={Math.PI / 2}>
+      <torusGeometry args={[radius + 0.93, 0.052, 6, 96]} /><meshStandardMaterial color="#7b8069" roughness={0.97} />
+    </mesh>
+    <SummoningCircle mode={mode} />
+  </group>;
+}
+
+function RunePerimeter({ R }) {
+  const layers = useMemo(() => {
+    const body = [], caps = [], runes = [], moss = [];
+    for (let i = 0; i < 22; i++) {
+      const a = i / 22 * Math.PI * 2, radius = R + 1.45 + Math.sin(i * 2.7) * 0.12;
+      const x = Math.sin(a) * radius, z = Math.cos(a) * radius, rot = -a;
+      body.push({ p: [x, 0.73, z], s: [1, 1, 1], c: i % 3 ? '#76502f' : '#89613a', r: [0, rot, 0] });
+      caps.push({ p: [x, 1.49, z], s: [0.19, 0.19, 0.19], c: '#9b7549' });
+      [0.48, 0.73, 0.98].forEach((y, j) => {
+        const rz = (j - 1) * 0.2, dz = 0.132;
+        runes.push({ p: [x - Math.sin(a) * dz, y, z + Math.cos(a) * dz], s: [j === 1 ? 0.3 : 1, 1, 1], c: '#c5a66a', r: [0, rot, rz] });
+      });
+      const lx = 0.16, lz = 0.08;
+      moss.push({ p: [x + Math.cos(a) * lx - Math.sin(a) * lz, 0.08, z + Math.sin(a) * lx + Math.cos(a) * lz], s: [0.22, 0.07, 0.13], c: '#416a40', r: [0, rot, 0] });
+    }
+    return { body, caps, runes, moss };
+  }, [R]);
+  return <group>
+    <InstanceLayer items={layers.body} geometry={RUNE_POST_GEO} roughness={0.9} />
+    <InstanceLayer items={layers.caps} geometry={RUNE_CAP_GEO} roughness={0.82} />
+    <InstanceLayer items={layers.runes} geometry={RUNE_BAR_GEO} roughness={0.75} />
+    <InstanceLayer items={layers.moss} geometry={MOSS_GEO} roughness={1} />
+  </group>;
 }
 // gốc cây làm bục đứng
 const Stump = ({ p, h, r = 0.65 }) => <group position={[p[0], 0, p[1]]}>
@@ -177,7 +311,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
   const tanner = room?.winner === 'chan_doi' && room.phase === 'ended' ? players.find(p => p.role === 'chan_doi' && room.lynched?.includes(p.id))?.id : null;
   const mode = sky || (night ? 'night' : ['vote', 'judge', 'verdict'].includes(room?.phase) ? 'dusk' : 'day');
 
-  return <Canvas shadows="soft" gl={{ toneMapping: NeutralToneMapping }} dpr={[1, 1.5]} camera={{ position: [0, 17, 24], fov: 45 }}>
+  return <Canvas shadows="soft" gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }} dpr={[1, 1.75]} camera={{ position: [0, 22, 26], fov: 40 }}>
     <AmazonEnvironment mode={mode} R={R} />
     <Campfire mode={mode} reach={R} />
     {tanner && <Fireworks />}
@@ -186,6 +320,8 @@ export default function Village({ players, night, me, room, fx, onPick }) {
     {room?.board && <group position={[0, 0, -3.4]}><mesh position-y={0.8}><cylinderGeometry args={[0.12, 0.14, 1.6, 10]} /><Mat c="#6f4518" /></mesh><RoundedBox args={[2.6, 1.2, 0.18]} radius={0.09} position={[0, 2, 0]}><Mat c="#a86b3c" /></RoundedBox>
       <Html center position={[0, 2, 0.2]} zIndexRange={[5, 0]}><div className="board">{room.board}</div></Html></group>}
     <Clearing R={R} inner={inner} />
+    <AncientArena inner={inner} R={R} mode={mode} />
+    <RunePerimeter R={R} />
     {/* khúc gỗ làm ghế cạnh lửa */}
     <mesh position={[0, 0.27, -2.3]} rotation-z={Math.PI / 2}><capsuleGeometry args={[0.27, 1.3, 8, 16]} /><Mat c="#9a6034" /></mesh>
     {players.map((p, i) => {
@@ -212,7 +348,7 @@ export default function Village({ players, night, me, room, fx, onPick }) {
       return <Line key={a} points={[[p[0], 1.6, p[1]], [(p[0] + q[0]) / 2, 3, (p[1] + q[1]) / 2], [q[0], 2.1, q[1]]]} color="#ef233c" lineWidth={3} />; })}
     {[...new Set(votes.map(v => v[1]))].map(id => { const q = at(id, inner);
       return <Html key={id} center position={[q[0], 2.7, q[1]]} zIndexRange={[6, 0]}><div className="sign">{votes.filter(v => v[1] === id).length} phiếu</div></Html>; })}
-    <OrbitControls makeDefault maxPolarAngle={1.35} minDistance={6} maxDistance={50} />
+    <OrbitControls makeDefault enableDamping dampingFactor={0.085} rotateSpeed={0.58} zoomSpeed={0.78} enablePan={false} minPolarAngle={0.48} maxPolarAngle={1.24} minDistance={8} maxDistance={Math.max(46, R * 2.45)} />
     <CameraRig focus={me?.turn && night ? door(me.id) : null} />
   </Canvas>;
 }

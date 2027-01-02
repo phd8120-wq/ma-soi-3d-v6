@@ -62,16 +62,39 @@ function blade(len, width, arch) {
   g.computeVertexNormals(); return g;
 }
 const rosette = (n, len, width, arch) => mergeGeometries(Array.from({ length: n }, (_, i) => blade(len * (0.82 + (i % 3) * 0.13), width, arch * (0.75 + (i % 2) * 0.4)).rotateY(i / n * TAU)));
+function curvedTube(points, radius, tubular = 36, radial = 9) {
+  const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), false, 'catmullrom', 0.45);
+  const g = new THREE.TubeGeometry(path, tubular, radius, radial, false);
+  // thuôn nhẹ dần về ngọn, giữ gốc cây chắc và mềm thay vì một ống đều tuyệt đối
+  const position = g.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const y = THREE.MathUtils.clamp(position.getY(i), 0, 1);
+    const taper = 1.12 - y * 0.34;
+    position.setX(i, position.getX(i) * taper);
+    position.setZ(i, position.getZ(i) * taper);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 function vine() {
-  const stem = new THREE.CylinderGeometry(0.025, 0.035, 1, 5, 6).translate(0, -0.5, 0);
-  const leaves = Array.from({ length: 9 }, (_, i) => new THREE.SphereGeometry(0.11 - i * 0.004, 8, 6).scale(1.2, 0.35, 0.8).rotateZ(i % 2 ? 0.5 : -0.5).translate(i % 2 ? 0.1 : -0.1, -0.08 - i * 0.11, 0));
+  const stem = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.16, 0), new THREE.Vector3(0.08, -0.08, 0.035),
+    new THREE.Vector3(-0.07, -0.34, 0.02), new THREE.Vector3(0.075, -0.62, -0.035),
+    new THREE.Vector3(0, -0.92, 0.015)
+  ], false, 'catmullrom', 0.5), 28, 0.028, 7, false);
+  const leaves = Array.from({ length: 12 }, (_, i) => {
+    const side = i % 2 ? 1 : -1, y = -0.12 - Math.floor(i / 2) * 0.125;
+    return new THREE.SphereGeometry(0.105 - Math.floor(i / 2) * 0.003, 9, 6)
+      .scale(1.45, 0.34, 0.72).rotateZ(side * 0.52).rotateY(side * 0.28)
+      .translate(side * 0.105, y, Math.sin(i * 1.7) * 0.025);
+  });
   return mergeGeometries([stem, ...leaves]);
 }
 const tuft = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => new THREE.ConeGeometry(0.075, 0.5 - (i % 3) * 0.1, 5).translate(0, 0.23 - (i % 3) * 0.05, 0).rotateZ((i - 2) * 0.28).rotateY(i * 1.3)));
 const GEO = {
   puff: puff(), vine: vine(), tuft: tuft(), fern: rosette(8, 1.15, 0.42, 0.65), crown: rosette(9, 2.3, 0.7, 0.75),
-  trunk: new THREE.LatheGeometry([[0.001, 0], [1.7, 0], [1.15, 0.09], [0.9, 0.3], [0.75, 0.7], [0.68, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 10),
-  palm: new THREE.LatheGeometry(Array.from({ length: 17 }, (_, i) => new THREE.Vector2((1 - i / 16 * 0.4) * (i % 2 ? 1.12 : 0.88), i / 16)), 9),
+  trunk: curvedTube([[0, 0, 0], [0.08, 0.2, 0.025], [-0.035, 0.42, 0.055], [0.09, 0.69, 0.015], [0.12, 1, 0]], 1.28, 40, 10),
+  palm: curvedTube([[0, 0, 0], [0.05, 0.22, 0], [-0.045, 0.48, 0.015], [0.075, 0.76, -0.015], [0.12, 1, 0]], 0.9, 36, 9),
   dot: new THREE.SphereGeometry(1, 10, 8)
 };
 
@@ -85,11 +108,22 @@ function forest(R) {
   // cây tán rộng nhiều tầng
   const tree = (x, z, h, w, vines) => {
     add('trunk', [x, 0, z], [0.3 * w, h, 0.3 * w], pick(r, BARK));
-    add('leaf', [x, h, z], [1.75 * w, 0.95 * w, 1.75 * w], pick(r, LOW));
-    for (let i = 0; i < 2; i++) { const a = r() * TAU; add('leaf', [x + Math.sin(a) * 1.15 * w, h - 0.15 + r() * 0.4, z + Math.cos(a) * 1.15 * w], [w, 0.68 * w, w], pick(r, LOW)); }
-    add('leaf', [x + (r() - 0.5) * w, h + 0.72 * w, z + (r() - 0.5) * w], [1.3 * w, 0.82 * w, 1.3 * w], pick(r, MID));
-    add('leaf', [x + (r() - 0.5) * w, h + 1.35 * w, z + (r() - 0.5) * w], [0.82 * w, 0.62 * w, 0.82 * w], pick(r, TOP));
-    if (vines) { const a = Math.atan2(-x, -z); for (let i = -1; i <= 1; i += 2) { const b = a + i * (0.35 + r() * 0.4); add('vine', [x + Math.sin(b) * 1.55 * w, h - 0.25, z + Math.cos(b) * 1.55 * w], [1, 1 + r() * 1.1, 1], pick(r, ['#2e9e3f', '#4bb53a'])); } }
+    // tầng dưới xanh đậm, chuyển dần sang xanh non ở đỉnh tán
+    add('leaf', [x, h, z], [1.78 * w, 0.92 * w, 1.78 * w], pick(r, LOW));
+    for (let i = 0; i < 3; i++) {
+      const a = r() * TAU, d = (0.92 + r() * 0.36) * w;
+      add('leaf', [x + Math.sin(a) * d, h - 0.12 + r() * 0.38, z + Math.cos(a) * d], [0.92 * w, 0.66 * w, 0.92 * w], pick(r, LOW));
+    }
+    add('leaf', [x + (r() - 0.5) * w, h + 0.64 * w, z + (r() - 0.5) * w], [1.48 * w, 0.78 * w, 1.48 * w], pick(r, MID));
+    add('leaf', [x + (r() - 0.5) * w, h + 1.18 * w, z + (r() - 0.5) * w], [1.06 * w, 0.68 * w, 1.06 * w], pick(r, MID));
+    add('leaf', [x + (r() - 0.5) * w * 0.45, h + 1.58 * w, z + (r() - 0.5) * w * 0.45], [0.72 * w, 0.56 * w, 0.72 * w], pick(r, TOP));
+    if (vines) {
+      const a = Math.atan2(-x, -z);
+      for (let i = -1; i <= 1; i++) {
+        const b = a + i * (0.28 + r() * 0.48);
+        add('vine', [x + Math.sin(b) * (1.42 + r() * 0.22) * w, h - 0.18, z + Math.cos(b) * (1.42 + r() * 0.22) * w], [0.85 + r() * 0.2, 1 + r() * 1.2, 0.85 + r() * 0.2], pick(r, ['#2e9e3f', '#4bb53a', '#237b3a']));
+      }
+    }
   };
   around(count(R + 4.6, 3.5), R + 4.1, R + 5.2, (x, z) => tree(x, z, 2.5 + r() * 0.9, 0.85 + r() * 0.3, r() < 0.65));
   around(count(R + 10, 4.2), R + 8.5, R + 11.5, (x, z) => tree(x, z, 3.6 + r() * 1.8, 1.15 + r() * 0.45, false));
