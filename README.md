@@ -17,9 +17,20 @@ ma-soi-3d/
 2. Terminal khác: `cd client && npm install && cp .env.example .env && npm run dev`
 3. Mở http://localhost:5173 trên 4 tab (mỗi tab là một khách).
 
-## Giả lập kiểm tra luật
-`node server/test/sim.js 1000` chạy các kịch bản cố định và 1000 ván ngẫu nhiên.
-Chạy lại một ván lỗi: `node server/test/sim.js 1 <seed>`.
+## Kiểm thử luật và tải 30 người
+Trong thư mục `server`:
+```bash
+npm install
+npm test
+```
+Lệnh này chạy bộ kiểm thử luật (1000 ván ngẫu nhiên) và kiểm thử tích hợp 30 kết nối Socket.IO, chuyển chủ phòng, reconnect và khôi phục sau restart. Chạy lại mô phỏng luật: `node test/sim.js 1 <seed>`.
+
+## Khôi phục phòng sau mất kết nối / restart
+Server giữ nguyên ghế và vai của người chơi trong 10 phút sau khi tất cả ngắt kết nối. Client ghi mã phòng vào localStorage và tự tham gia lại bằng cùng định danh phiên; người chơi đăng nhập Google được chờ Firebase khôi phục phiên trước khi reconnect.
+
+Snapshot phòng được ghi nguyên tử ra file JSON. Mặc định là `server/data/rooms.json` (cấu hình bằng `ROOM_STORE_PATH`). Khi triển khai, bắt buộc trỏ biến này vào ổ đĩa/volume bền vững của nền tảng, ví dụ `/var/data/rooms.json`. Nếu dùng filesystem tạm thời của container, snapshot sẽ mất khi nền tảng thay container.
+
+**Giới hạn triển khai:** phiên bản này vẫn chạy một instance server và giữ trạng thái đang hoạt động trong RAM, đồng thời snapshot ra đĩa để khôi phục sau restart. Không chạy nhiều instance backend đồng thời nếu chưa bổ sung shared store/Redis và Socket.IO Redis adapter. Chat lịch sử không được lưu vào snapshot.
 
 ## Đăng nhập Google (tùy chọn)
 Tạo dự án Firebase, bật Authentication > Google, điền `client/.env` và `FIREBASE_PROJECT_ID` trong `server/.env`.
@@ -34,8 +45,10 @@ Tạo dự án Firebase, bật Authentication > Google, điền `client/.env` v�
 | Build Command | `cd server && npm install` |
 | Start Command | `node server/src/index.js` |
 | Health Check Path | `/health` |
+| Region | Chọn Singapore (phù hợp điểm xuất phát Việt Nam/Đông Á; độ trễ thực tế tùy ISP) |
+| Persistent Disk | Mount tại `/var/data`; đặt `ROOM_STORE_PATH=/var/data/rooms.json` |
 
-Biến môi trường: `FIREBASE_PROJECT_ID`, `MIN_PLAYERS` (mặc định 8), `CLIENT_URL` (điền sau bước 2). Không cần đặt `PORT`.
+Biến môi trường: `FIREBASE_PROJECT_ID`, `MIN_PLAYERS` (mặc định 8), `CLIENT_URL` (điền sau bước 2), `ROOM_STORE_PATH` (phải trỏ vào Persistent Disk). Không cần đặt `PORT`.
 
 ### 2. Frontend trên Vercel
 | Mục | Giá trị |
@@ -46,6 +59,9 @@ Biến môi trường: `FIREBASE_PROJECT_ID`, `MIN_PLAYERS` (mặc định 8), `
 
 Biến môi trường: `VITE_SERVER_URL=https://<ten-service>.onrender.com` và 4 biến `VITE_FIREBASE_*`.
 Biến `VITE_*` được ghi vào code lúc build, nên đổi giá trị xong phải Redeploy.
+
+### Kết nối người chơi quốc tế
+Frontend được phát qua Vercel; backend Socket.IO chấp nhận WebSocket và polling fallback. Để người chơi tại Việt Nam, Trung Quốc, Hàn Quốc, Nhật Bản tham gia, hãy dùng cùng URL frontend và cấu hình `CLIENT_URL` gồm domain Vercel (nhiều domain cách nhau bằng dấu phẩy). Không có giới hạn quốc gia ở tầng game; chất lượng ping phụ thuộc ISP, định tuyến quốc tế và vị trí backend. Một backend Singapore là điểm đặt ban đầu hợp lý cho khu vực này, nhưng chưa phải mạng đa vùng/geo-routing.
 
 ### 3. Sau khi có domain Vercel
 - Render: đặt `CLIENT_URL=https://<du-an>.vercel.app`.
