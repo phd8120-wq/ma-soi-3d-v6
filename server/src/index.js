@@ -111,7 +111,7 @@ io.on('connection', s => {
     let code;
     do code = Array.from({ length: 6 }, () => ABC[randomInt(ABC.length)]).join(''); while (rooms.has(code));
     const room = { code, hostId: u.id, players: new Map(), votes: new Map(), phase: 'lobby', day: 0, endsAt: 0,
-      config: { reveal: true, roles: { soi: 1, tien_tri: 1, bao_ve: 1 }, times: { night: 40, discuss: 120, vote: 30 } } };
+      config: { reveal: true, roles: { soi: 1, tien_tri: 1, bao_ve: 1 }, times: { night: 40, discuss: 120, vote: 30, defense: 15, judge: 10 } } };
     room.game = createGame(io, room);
     rooms.set(code, room);
     enter(room, ack);
@@ -132,7 +132,7 @@ io.on('connection', s => {
     for (const [k, r] of Object.entries(ROLES))
       roles[k] = clamp(cfg?.roles?.[k], 0, r.max);
     const t = cfg?.times ?? {};
-    room.config = { reveal: !!cfg?.reveal, roles, times: { night: clamp(t.night, 10, 180), discuss: clamp(t.discuss, 30, 600), vote: clamp(t.vote, 10, 180) } };
+    room.config = { reveal: !!cfg?.reveal, roles, times: { night: clamp(t.night, 10, 180), discuss: clamp(t.discuss, 30, 600), vote: clamp(t.vote, 10, 180), defense: clamp(t.defense ?? 15, 5, 60), judge: clamp(t.judge ?? 10, 5, 30) } };
     room.game.sync();
   });
 
