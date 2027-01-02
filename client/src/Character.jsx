@@ -1,7 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useGLTF } from '@react-three/drei';
-import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
@@ -19,6 +17,50 @@ const G = { ball: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometr
 const cache = {};
 const mat = (c, glow = 0, o = 1) => (cache[c + glow + o] ??= new THREE.MeshStandardMaterial({ color: c, emissive: glow ? c : '#000', emissiveIntensity: glow, roughness: 0.32, transparent: o < 1, opacity: o, depthWrite: o === 1 }));
 const P = ({ g = 'ball', c, s = 1, glow, o, at, ...p }) => <mesh geometry={G[g]} material={mat(c, glow, o)} scale={s} position={at} {...p} />;
+
+// Hình thể chính dùng profile Lathe mượt, không ghép các khối hộp/trụ cơ bản.
+const latheFromSpline = (profile, radialSegments = 32) => {
+  const spline = new THREE.SplineCurve(profile.map(([radius, y]) => new THREE.Vector2(radius, y)));
+  return new THREE.LatheGeometry(spline.getPoints(32), radialSegments);
+};
+const tubeFromSpline = (points, radius, tubularSegments = 28, radialSegments = 10) => {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), false, 'catmullrom', 0.5);
+  return new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false);
+};
+const ORGANIC = {
+  torso: latheFromSpline([[0.015,-0.62],[0.22,-0.61],[0.35,-0.49],[0.415,-0.27],[0.405,0.0],[0.36,0.25],[0.285,0.45],[0.18,0.57],[0.015,0.60]], 32),
+  head: latheFromSpline([[0.015,-0.53],[0.19,-0.52],[0.35,-0.43],[0.455,-0.25],[0.49,0.0],[0.455,0.25],[0.35,0.43],[0.19,0.53],[0.015,0.54]], 32),
+  neck: latheFromSpline([[0.015,-0.25],[0.12,-0.24],[0.17,-0.16],[0.18,-0.05],[0.13,0.05],[0.015,0.08]], 24),
+  arms: [-1, 1].map(side => ({
+    upper: tubeFromSpline([[0,0,0],[side*0.075,-0.11,0.015],[side*0.145,-0.25,0.04],[side*0.17,-0.36,0.06]], 0.115),
+    lower: tubeFromSpline([[0,0,0],[side*0.02,-0.12,0.025],[side*0.045,-0.24,0.06],[side*0.065,-0.34,0.085]], 0.085)
+  })),
+  legs: {
+    upper: tubeFromSpline([[0,0,0],[0,-0.11,0.005],[0.012,-0.22,0.025],[0.015,-0.29,0.035]], 0.12),
+    lower: tubeFromSpline([[0,0,0],[0,-0.11,0.02],[0.015,-0.22,0.07],[0.02,-0.31,0.11]], 0.092)
+  },
+  mouth: tubeFromSpline([[-0.105,-0.17,0.455],[-0.05,-0.195,0.477],[0,-0.20,0.482],[0.05,-0.195,0.477],[0.105,-0.17,0.455]], 0.018, 14, 8),
+  brow: tubeFromSpline([[-0.09,0,0],[0,0.025,0.012],[0.09,0,0]], 0.022, 10, 8)
+};
+const physicalCache = new Map();
+const physical = (color, opacity = 1) => {
+  const key = `${color}|${opacity}`;
+  if (physicalCache.has(key)) return physicalCache.get(key);
+  const material = new THREE.MeshPhysicalMaterial({
+    color, roughness: 0.35, clearcoat: 0.2, clearcoatRoughness: 0.28,
+    metalness: 0, transparent: opacity < 1, opacity,
+    depthWrite: opacity >= 1, emissive: color, emissiveIntensity: 0.025
+  });
+  // Fresnel rim-light bổ sung, không cần tạo một point-light cho từng người chơi.
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uCharacterRim = { value: new THREE.Color(color) };
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCharacterRim;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nfloat characterRim = pow(1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0), 2.35);\ntotalEmissiveRadiance += uCharacterRim * characterRim * 0.24;`);
+  };
+  material.customProgramCacheKey = () => `character-fresnel-rim-v1-${color}`;
+  physicalCache.set(key, material);
+  return material;
+};
 function Anim({ f, children }) {
   const r = useRef();
   useFrame(({ clock }) => f(r.current, clock.elapsedTime));
@@ -27,7 +69,7 @@ function Anim({ f, children }) {
 
 const hat = (c, h = 0.7, r = 0.45, brim = 0.7) => <><P g="cyl" c={c} s={[brim, 0.07, brim]} at={[0, 0.42, 0]} /><P g="cone" c={c} s={[r, h, r]} at={[0, 0.45 + h / 2, 0]} /></>;
 const halo = c => <P g="ring" c={c} glow={1} s={0.35} at={[0, 0.75, 0]} rotation-x={Math.PI / 2} />;
-const coat = c => <P g="cyl" c={c} s={[0.43, 0.55, 0.43]} at={[0, 0.68, 0]} />;
+const coat = c => <mesh geometry={ORGANIC.torso} material={physical(c)} scale={[1.02, 0.48, 1.02]} position={[0, 0.84, 0]} castShadow receiveShadow />;
 const stick = (c, tip) => <><P g="box" c={c} s={[0.07, 0.9, 0.07]} at={[0, -0.3, 0.15]} />{tip && <P c={tip} glow={1} s={0.12} at={[0, 0.2, 0.15]} />}</>;
 const potion = c => <group position={[0, -0.5, 0.15]}><P c={c} glow={1.2} s={0.16} /><P g="cyl" c="#fff" s={[0.05, 0.14, 0.05]} at={[0, 0.18, 0]} />
   <Anim f={(g, t) => g.children.forEach((b, i) => (b.position.y = 0.25 + ((t * 0.6 + i / 3) % 1) * 0.5))}>{[0, 1, 2].map(i => <P key={i} c={c} glow={1} o={0.6} s={0.04} at={[(i - 1) * 0.07, 0, 0]} />)}</Anim></group>;
@@ -95,50 +137,15 @@ Object.assign(LOOK, {
   quan_tro: { h: hat('#0f172a', 0.75, 0.4, 0.65), b: <>{coat('#111827')}<P g="box" c="#fff" s={[0.14, 0.4, 0.04]} at={[0, 0.82, 0.43]} /></>, r: stick('#0f172a', '#fde047') }
 });
 
-// GLB nhân vật: scene được clone riêng cho từng người chơi để không dùng chung skeleton/material state.
-const ROLE_MODELS = {
-  dan_lang: 'mr_stumble.glb', tien_tri: 'wizard.glb', tien_tri_tap_su: 'wizard.glb', hao_quang: 'elf.glb',
-  bao_ve: 'soldier.glb', cupid: 'capt_goldheart.glb', con_benh: 'dr_egg.glb', say_ruou: 'tourist.glb',
-  hon_ma: 'skeleton.glb', tho_san: 'ninja.glb', tam_diem: 'mr_stumble.glb', thi_truong: 'king.glb',
-  ba_gia: 'queen.glb', hoa_binh: 'farmer.glb', tham_tu: 'police.glb', hoang_tu: 'king.glb', luc_si: 'warrior_stumble_guys__like.glb',
-  ngo: 'baby_chicken.glb', phu_thuy: 'wizard.glb', muc_su: 'elf.glb', gay_roi: 'punk.glb', phap_su_cam: 'wizard.glb',
-  con_do: 'samurai.glb', xui_giuc: 'banana_guy.glb', soi: 'monster.glb', soi_trum: 'yeti.glb', soi_con: 'pinegator.glb',
-  soi_don: 'zoro_stumble_guys.glb', lai_soi: 'monster.glb', soi_nguyen: 'mr_stumble.glb', phan_boi: 'ninja.glb',
-  phap_su_soi: 'wizard.glb', ma_ca_rong: 'mummy.glb', giao_chu: 'king.glb', nhan_ban: 'mr_stumble.glb',
-  chan_doi: 'skeleton.glb', quan_tro: 'silver_fox.glb'
-};
-
-function GLBAvatar({ file, opacity = 1 }) {
-  const { scene } = useGLTF(`/models/${file}`);
-  const model = useMemo(() => {
-    const cloned = cloneSkeleton(scene);
-    cloned.traverse(obj => {
-      if (!obj.isMesh) return;
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-      if (obj.material) {
-        const apply = m => { const copy = m.clone(); copy.transparent = opacity < 1; copy.opacity = opacity; copy.depthWrite = opacity >= 1; return copy; };
-        obj.material = Array.isArray(obj.material) ? obj.material.map(apply) : apply(obj.material);
-      }
-    });
-    const bounds = new THREE.Box3().setFromObject(cloned);
-    const size = bounds.getSize(new THREE.Vector3());
-    const height = Math.max(size.y, 0.001);
-    const scale = 2.15 / height;
-    cloned.scale.setScalar(scale);
-    const center = bounds.getCenter(new THREE.Vector3());
-    cloned.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-    return cloned;
-  }, [scene]);
-  return <primitive object={model} dispose={null} />;
-}
+// Nhân vật được dựng bằng rig procedural hữu cơ; tài nguyên GLB vẫn nằm trong public/models để dùng ở màn chọn nhân vật.
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
 export function Chibi({ home, action, face, color, role, characterModel, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
-  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
+  const root = useRef(), shade = useRef(), body = useRef(), spine = useRef(), neck = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef();
+  const arms = useRef([]), elbows = useRef([]), legs = useRef([]), knees = useRef([]), feet = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
   const [shown, setShown] = useState(role);
-  const modelFile = characterModel || ROLE_MODELS[shown], wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
+  const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
   useFrame(({ clock }, delta) => {
     const g = root.current, b = body.current, now = clock.elapsedTime, dt = Math.min(delta, 0.1), t = action ? (performance.now() - action.at) / 1000 : 99;
     // khớp nối lò xo: góc đuổi theo tư thế đích, hơi lố rồi nảy lại
@@ -170,7 +177,14 @@ export function Chibi({ home, action, face, color, role, characterModel, alive, 
     // dáng chạy lạch bạch: lắc hông, nhấc chân, mỗi bước chạm đất nhún một cái
     const swing = moving ? Math.sin(now * 15) : 0, idle = Math.sin(now * 2 + s.seed);
     if (moving) { play('step'); if (Math.sign(swing) !== s.foot) { s.foot = Math.sign(swing); kick(-1.3); } }
-    legs.current.forEach((l, i) => { if (!l) return; l.rotation.x = swing * (i ? -1.1 : 1.1); l.position.y = 0.42 + Math.max(0, swing * (i ? -1 : 1)) * 0.12; });
+    legs.current.forEach((l, i) => {
+      if (!l) return;
+      const sideSwing = swing * (i ? -1 : 1);
+      l.rotation.x = sideSwing * 0.82;
+      l.position.y = 0.70 + Math.max(0, sideSwing) * 0.105;
+      if (knees.current[i]) knees.current[i].rotation.x = sp('knee' + i, moving ? Math.max(0, -sideSwing) * 0.9 + 0.08 : 0.035 + idle * 0.018, 7, 0.58);
+      if (feet.current[i]) feet.current[i].rotation.x = sp('foot' + i, moving ? -Math.max(0, sideSwing) * 0.28 : 0, 6, 0.62);
+    });
     if (!alive) s.died ??= now; else s.died = null;
     const fall = alive ? 0 : now - s.died, ghost = fall > 1.5;
 
@@ -198,15 +212,28 @@ export function Chibi({ home, action, face, color, role, characterModel, alive, 
     if (shown === 'soi_don' && action?.kind === 'wolf' && acting) headX = -0.8; // tru riêng với trăng
 
     /* áp vào khớp */
-    arms.current.forEach((a, i) => { if (!a) return; a.rotation.x = sp('ax' + i, armX[i], 5.5, 0.45); a.rotation.z = (i ? 1 : -1) * sp('az' + i, armZ[i], 4.5, 0.4); });
+    arms.current.forEach((a, i) => {
+      if (!a) return;
+      a.rotation.x = sp('ax' + i, armX[i], 5.5, 0.45);
+      a.rotation.z = (i ? 1 : -1) * sp('az' + i, armZ[i], 4.5, 0.4);
+      if (elbows.current[i]) elbows.current[i].rotation.x = sp('elbow' + i, moving ? 0.34 + Math.max(0, swing * (i ? -1 : 1)) * 0.48 : acting ? -0.18 : 0.06 + idle * 0.035, 6, 0.62);
+    });
     const falling = !alive && !ghost;
     b.rotation.x = sp('lean', lean, falling ? 2.4 : 3.5, falling ? 0.3 : 0.45); // ngã xuống thì nảy lên vài cái
     b.rotation.z = sp('roll', roll, 5, 0.45);
     b.rotation.y = spin ? m * Math.PI * 2 : party ? now * 4 : sp('turn', turn, 4, 0.5);
     b.position.y = y;
+    if (spine.current) {
+      const breath = sp('breath', 1 + (moving ? Math.sin(now * 7 + s.seed) : Math.sin(now * 2.15 + s.seed)) * (moving ? 0.007 : 0.014), 3.8, 0.82);
+      spine.current.scale.set(1 / Math.sqrt(breath), breath, 1 / Math.sqrt(breath));
+      spine.current.rotation.x = sp('spinePitch', moving ? 0.075 : Math.sin(idle) * 0.012, 4.8, 0.72);
+      // Đầu theo thân với độ trễ quán tính nhẹ thay vì khóa cứng vào lồng ngực.
+      if (neck.current) neck.current.rotation.z = sp('neckLag', -b.rotation.z * 0.16, 4.2, 0.8);
+      head.current.rotation.z = sp('headLag', -b.rotation.z * 0.42 + (moving ? -swing * 0.035 : Math.sin(now * 0.75 + s.seed) * 0.025), 3.6, 0.86) + sp('headRoll', -roll * 0.28, 3, 0.35);
+    }
     head.current.rotation.x = sp('hx', headX, 4, 0.35);
     head.current.rotation.y = sp('hy', headY, 3.5, 0.5);
-    head.current.rotation.z = sp('hz', -roll * 0.7, 3, 0.25); // đầu to nên lắc trễ theo thân
+    // headLag/headRoll được cộng ở trên, tạo cảm giác đầu theo thân có quán tính.
 
     /* co giãn như cao su: vươn dài khi bay lên, bẹp khi chạm đất, giữ nguyên thể tích */
     const vy = dt > 0 ? (y - (s.y ?? y)) / dt : 0;
@@ -220,49 +247,105 @@ export function Chibi({ home, action, face, color, role, characterModel, alive, 
 
     /* phụ kiện và hiệu ứng */
     sack.current.visible = alive && bagAt != null && performance.now() - bagAt > RUN * 1000;
-    eyes.current.scale.y = (now + s.seed) % 3.5 < 0.12 ? 0.1 : 1;
+    const blinkPhase = (now + s.seed) % 3.7;
+    const blink = Math.max(0, 1 - Math.abs(blinkPhase - 0.075) / 0.075);
+    eyes.current.scale.y = 1 - blink * 0.92;
     const flying = drain && moving;
-    dust.current.visible = !drain;
+    dust.current.visible = moving && !drain;
     body.current.visible = !flying; bats.current.visible = flying;
     if (flying) bats.current.children.forEach((c, i) => { c.position.set(Math.sin(now * 6 + i * 1.3) * 0.7, 1.6 + Math.cos(now * 5 + i) * 0.5, Math.cos(now * 4 + i * 2) * 0.6); c.children.forEach((w, k) => (w.rotation.z = (k ? -1 : 1) * Math.sin(now * 22 + i) * 0.7)); });
     ring.current.visible = spin;
     if (spin) ring.current.scale.setScalar(0.5 + m * 1.2);
     smoke.current.visible = wolf && m < 1.4;
     smoke.current.children.forEach((p, i) => { const r = 0.3 + m; p.position.set(Math.cos(i * 1.05) * r, 0.6 + (i % 3) * 0.5, Math.sin(i * 1.05) * r); p.scale.setScalar(Math.max(0.01, 0.45 * (1.4 - m))); });
-    dust.current.children.forEach((p, i) => { const f = (now * 2.5 + i / 4) % 1; p.visible = moving; p.position.set((i % 2 ? 0.25 : -0.25), 0.1 + f * 0.4, -0.3 - f); p.scale.setScalar(0.22 * (1 - f)); });
+    dust.current.children.forEach((p, i) => {
+      const f = (now * 2.8 + i / 4) % 1;
+      p.visible = moving && !drain;
+      p.position.set((i % 2 ? 0.2 : -0.2), 0.075 + f * 0.045, 0.18 + (i < 2 ? -0.08 : 0.08));
+      p.scale.set(0.08 + f * 0.16, 0.08 + f * 0.16, 0.08 + f * 0.16);
+    });
   });
   const look = alive ? LOOK[shown] : null, skin = !alive ? '#eef6ff' : shown === 'ma_ca_rong' ? '#dfe3ee' : wolf ? '#8b8fa8' : '#ffd6b0', fur = wolf ? (shown === 'soi_don' ? '#aab0bd' : '#6b6f85') : color;
   // chạm vào là nhân vật bẹp xuống rồi nảy lên
+  const upperBodyMat = physical(fur, o), skinMat = physical(skin, o), shirtMat = physical(fur, o);
+  const pantsMat = physical('#354568', o), shoeMat = physical('#20283a', o);
+  const eyeMat = physical('#ffffff', o), pupilMat = physical(wolf ? '#ff173b' : '#182033', o);
+  // Chạm vào nhân vật vẫn dùng cú nảy jelly; toàn bộ rig nằm dưới Root.
   return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={ev => { s.jelly.v -= 4; onClick?.(ev); }}>
     <mesh ref={shade} geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
     <group ref={ring} visible={false}><P g="ring" c={wolf ? '#d00054' : '#ffe66d'} glow={1.5} s={0.8} at={[0, 0.2, 0]} rotation-x={1.57} /></group>
     <group ref={smoke} visible={false}>{[0, 1, 2, 3, 4, 5].map(i => <P key={i} c={i % 2 ? '#14080c' : '#c9184a'} o={0.55} />)}</group>
-    <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} c="#fff" o={0.7} visible={false} />)}</group>
+    <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} g="ring" c="#fff2d8" o={0.48} s={0.1} at={[0, 0.08, 0]} rotation-x={Math.PI / 2} visible={false} />)}</group>
     <group ref={bats} visible={false}>{[0, 1, 2, 3, 4].map(i => <group key={i}>{[-1, 1].map(x => <group key={x}><P c="#0a0a12" s={[0.24, 0.04, 0.13]} at={[x * 0.2, 0, 0]} /></group>)}</group>)}</group>
-    <group scale={size}><group ref={body}>
-      <P g="cap" c={fur} o={o} s={[0.4, 0.3, 0.36]} at={[0, 0.72, 0]} />
-      <group ref={head} position={[0, 1.45, 0]}>
-        <P c={skin} o={o} s={[0.58, 0.54, 0.54]} />
-        <group ref={eyes} position={[0, 0.06, 0.48]}>{[-0.18, 0.18].map(x => <group key={x} position={[x, 0, 0]}>
-          <P c={wolf ? '#ff1030' : '#fff'} glow={wolf ? (night ? 2 : 0.8) : 0} s={[0.13, 0.16, 0.07]} /><P c="#1b1b2f" s={[0.07, 0.1, 0.04]} at={[0, -0.01, 0.06]} /><P c="#fff" glow={1} s={0.025} at={[0.03, 0.04, 0.1]} /></group>)}</group>
-        {[-1, 1].map(x => <group key={x}><P g="box" c="#3d2b1f" s={[0.18, 0.04, 0.04]} at={[x * 0.18, 0.27, 0.47]} rotation-z={x * (wolf ? 0.45 : -0.12)} /><P c="#ff8fab" o={0.7 * o} s={[0.09, 0.05, 0.03]} at={[x * 0.34, -0.1, 0.42]} /></group>)}
-        {wolf ? <><P c="#c5c8d6" s={[0.22, 0.16, 0.24]} at={[0, -0.14, 0.5]} /><P c="#1b1b2f" s={0.07} at={[0, -0.08, 0.73]} />{[-1, 1].map(x => <P key={x} g="cone" c="#4b4f63" s={shown === 'soi_con' ? [0.27, 0.68, 0.16] : [0.18, 0.5, 0.12]} at={[x * 0.34, 0.6, 0]} rotation-z={-x * 0.3} />)}</>
-          : <P c="#7a1f3d" s={[0.11, 0.05, 0.03]} at={[0, -0.17, 0.52]} />}
-        {look?.h}
+    <group scale={size}>
+      {/* Root -> Pelvis -> Spine -> Neck/Head; hips và limbs dùng các pivot độc lập. */}
+      {/* Pelvis control root: toàn bộ spine, limbs, props và secondary motion đi theo hông. */}
+      <group ref={body}>
+        <group ref={spine} position={[0, 1.02, 0]}>
+          <mesh geometry={ORGANIC.torso} material={upperBodyMat} castShadow receiveShadow />
+          {/* Neck pivot separates the head from the spine while preserving the soft silhouette. */}
+          <group ref={neck} position={[0, 0.49, 0]}>
+            <mesh geometry={ORGANIC.neck} material={skinMat} castShadow receiveShadow />
+            <group ref={head}>
+            <mesh geometry={ORGANIC.head} material={skinMat} castShadow receiveShadow />
+            <group ref={eyes} position={[0, 0.055, 0.438]}>
+              {[-0.18, 0.18].map((x, i) => <group key={x} position={[x, 0, 0]}>
+                <mesh geometry={G.ball} material={eyeMat} scale={[0.135, 0.16, 0.075]} castShadow />
+                <mesh geometry={G.ball} material={pupilMat} scale={[0.073, 0.105, 0.047]} position={[0.012, -0.008, 0.064]} />
+                <mesh geometry={G.ball} material={physical('#ffffff', o)} scale={0.026} position={[0.038, 0.045, 0.102]} />
+                <mesh geometry={G.ball} material={physical('#dbeafe', o)} scale={0.012} position={[-0.035, -0.035, 0.103]} />
+              </group>)}
+            </group>
+            {[-1, 1].map(x => <group key={x}>
+              <mesh geometry={ORGANIC.brow} material={physical('#3d2b1f', o)} position={[x * 0.18, 0.265, 0.46]} rotation-z={x * (wolf ? 0.42 : -0.08)} />
+              <P c="#ff8fab" o={0.7 * o} s={[0.085, 0.05, 0.028]} at={[x * 0.34, -0.1, 0.42]} />
+            </group>)}
+            <mesh geometry={ORGANIC.mouth} material={physical(wolf ? '#23151b' : '#7a1f3d', o)} />
+            {wolf ? <>
+              <P c="#c5c8d6" s={[0.22, 0.16, 0.24]} at={[0, -0.14, 0.49]} />
+              <P c="#1b1b2f" s={0.07} at={[0, -0.08, 0.71]} />
+              {[-1, 1].map(x => <P key={x} g="cone" c="#4b4f63" s={shown === 'soi_con' ? [0.27, 0.68, 0.16] : [0.18, 0.5, 0.12]} at={[x * 0.34, 0.6, -0.015]} rotation-z={-x * 0.3} />)}
+            </> : null}
+            {look?.h}
+            </group>
+          </group>
+          {/* Vai -> khuỷu -> bàn tay: tube cong CatmullRom, phụ kiện vai trò vẫn gắn đúng tay. */}
+          {[-1, 1].map((x, i) => <group key={x} ref={el => (arms.current[i] = el)} position={[x * 0.42, 0.14, 0]} rotation-z={x * 0.12}>
+            <mesh geometry={G.ball} material={shirtMat} scale={[0.145, 0.145, 0.145]} castShadow receiveShadow />
+            <mesh geometry={ORGANIC.arms[i].upper} material={shirtMat} castShadow receiveShadow />
+            <group ref={el => (elbows.current[i] = el)} position={[x * 0.17, -0.36, 0.06]}>
+              <mesh geometry={G.ball} material={skinMat} scale={0.095} castShadow receiveShadow />
+              <mesh geometry={ORGANIC.arms[i].lower} material={skinMat} castShadow receiveShadow />
+              <mesh geometry={G.ball} material={skinMat} scale={[0.12, 0.13, 0.12]} position={[x * 0.065, -0.345, 0.085]} castShadow receiveShadow />
+            </group>
+            {wolf && [-0.07, 0, 0.07].map(d => <P key={d} g="cone" c="#fff" s={[0.035, 0.32, 0.035]} at={[d, -0.66, 0.05]} rotation-x={Math.PI} />)}
+            {i ? look?.r : look?.l}
+          </group>)}
+        </group>
+        {/* Hông -> gối -> bàn chân, mỗi đoạn có khớp xoay độc lập. */}
+        {[-0.19, 0.19].map((x, i) => <group key={x} ref={el => (legs.current[i] = el)} position={[x, 0.70, 0]}>
+          <mesh geometry={ORGANIC.legs.upper} material={pantsMat} castShadow receiveShadow />
+          <group ref={el => (knees.current[i] = el)} position={[0.015, -0.29, 0.035]}>
+            <mesh geometry={G.ball} material={pantsMat} scale={0.105} castShadow receiveShadow />
+            <mesh geometry={ORGANIC.legs.lower} material={pantsMat} castShadow receiveShadow />
+            <group ref={el => (feet.current[i] = el)} position={[0.02, -0.31, 0.11]}>
+              <mesh geometry={G.ball} material={shoeMat} scale={[0.15, 0.105, 0.23]} castShadow receiveShadow />
+            </group>
+          </group>
+        </group>)}
+        {wolf && <><P c="#c5c8d6" s={[0.42, 0.2, 0.4]} at={[0, 1, 0]} /><P g="cone" c="#6b6f85" s={[0.18, 0.7, 0.18]} at={[0, 0.6, -0.55]} rotation-x={-2.1} /></>}
+        {/* Bảo toàn phụ kiện/trang phục trong LOOK của toàn bộ vai trò hiện có. */}
+        {look?.b}{look?.k}
+        <P g="ring" c={color} o={o} s={wolf ? 0.45 : 0.4} at={[0, 0.98, 0]} rotation-x={1.57} />
+        <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
+        {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
+        {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
+        {/* Túi vải phụ trợ hiển thị theo bagAt, gắn sau lưng thay vì để ref rỗng. */}
+        <group ref={sack} position={[0, 0.98, -0.39]} visible={false}>
+          <mesh geometry={G.ball} material={physical('#a1865f', o)} scale={[0.28, 0.35, 0.18]} castShadow receiveShadow />
+          <P g="ring" c="#5c4a32" s={0.24} at={[0, -0.24, 0.02]} rotation-x={1.57} />
+        </group>
       </group>
-      {[-1, 1].map((x, i) => <group key={x} ref={e => (arms.current[i] = e)} position={[x * 0.46, 1, 0]} rotation-z={x * 0.18}>
-        <P g="cap" c={fur} o={o} s={[0.12, 0.2, 0.12]} at={[0, -0.2, 0]} /><P c={skin} o={o} s={0.14} at={[0, -0.45, 0]} />
-        {wolf && [-0.07, 0, 0.07].map(d => <P key={d} g="cone" c="#fff" s={[0.035, 0.32, 0.035]} at={[d, -0.66, 0.05]} rotation-x={Math.PI} />)}
-        {i ? look?.r : look?.l}</group>)}
-      {[-0.19, 0.19].map((x, i) => <group key={x} ref={e => (legs.current[i] = e)} position={[x, 0.42, 0]}>
-        <P g="cap" c="#3b4a78" o={o} s={[0.14, 0.13, 0.14]} at={[0, -0.15, 0]} /><P c="#22223b" o={o} s={[0.17, 0.11, 0.24]} at={[0, -0.31, 0.06]} /></group>)}
-      {wolf && <><P c="#c5c8d6" s={[0.42, 0.2, 0.4]} at={[0, 1, 0]} /><P g="cone" c="#6b6f85" s={[0.18, 0.7, 0.18]} at={[0, 0.6, -0.55]} rotation-x={-2.1} /></>}
-      {look?.b}{look?.k}
-      {/* khăn quàng đúng màu lều, sói hay đổi trang phục vẫn nhận ra chủ lều */}
-      <P g="ring" c={color} o={o} s={wolf ? 0.45 : 0.4} at={[0, 0.98, 0]} rotation-x={1.57} />
-      <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
-      {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
-      {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
-    </group></group>
+    </group>
   </group>;
 }
