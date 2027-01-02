@@ -203,6 +203,6 @@ http.listen(PORT, () => console.log('Server chạy ở cổng', PORT, '| CORS:',
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   clearTimeout(persistTimer);
   saveRoomSnapshots(rooms).catch(error => console.error('[room-store] Lỗi khi tắt server:', error)).finally(() => {
-    http.close(() => process.exit(0));
+    io.close(() => process.exit(0));
   });
 });
