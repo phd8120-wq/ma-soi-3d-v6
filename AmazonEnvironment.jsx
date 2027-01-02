@@ -124,7 +124,7 @@ function Jungle({ R }) {
     if (d > 0.5) shared.uCam.value.set(camera.position.x / d, camera.position.z / d);
   });
   return <>
-    <mesh rotation-x={-Math.PI / 2} position-y={-0.08}><circleGeometry args={[R + 60, 64]} /><meshStandardMaterial color="#35a845" roughness={0.9} toneMapped={false} /></mesh>
+    <mesh rotation-x={-Math.PI / 2} position-y={-0.08}><circleGeometry args={[R + 60, 64]} /><meshStandardMaterial color="#35a845" roughness={0.9} /></mesh>
     <Inst items={f.trunk} geo={GEO.trunk} mat={MAT.trunk} />
     <Inst items={f.palm} geo={GEO.palm} mat={MAT.trunk} />
     <Inst items={f.leaf} geo={GEO.puff} mat={MAT.leaf} />
@@ -174,24 +174,33 @@ function Leaves({ R, n = 36 }) {
 
 /* ============ trời, ánh sáng, mặt trăng / mặt trời ============ */
 const SKY = { night: '#101d52', omen: '#5c020a', dusk: '#ff9a6b', day: '#7fd4ff', calm: '#7fd4ff', dawn: '#ffc6a8' };
-function Sky({ mode }) {
+function Sky({ mode, R }) {
   const scene = useThree(s => s.scene), sun = useRef(), amb = useRef(), back = useRef(), since = useRef({ mode, t: -99 }), col = useMemo(() => new THREE.Color(), []);
-  useFrame(({ clock }, dt) => {
+  useFrame(({ clock, camera }, dt) => {
     if (since.current.mode !== mode) since.current = { mode, t: clock.elapsedTime };
     const dawn = mode === 'day' && clock.elapsedTime - since.current.t < 6, night = mode === 'night', fast = mode === 'omen' || mode === 'calm';
     const k = 1 - Math.exp(-dt * (fast ? 6 : 1.2));
     col.set(SKY[dawn ? 'dawn' : mode]);
     (scene.background ??= col.clone()).lerp(col, k);
-    scene.fog?.color.copy(scene.background);
-    sun.current.color.lerp(col.set(night ? '#8fa8ff' : mode === 'dusk' || dawn ? '#ffb070' : mode === 'omen' ? '#ff6a5a' : '#fff4df'), k);
-    sun.current.intensity = damp(sun.current.intensity, night ? 0.4 : mode === 'omen' ? 0.8 : 1.8, 1.2, dt);
+    if (scene.fog) { // sương chỉ phủ rìa rừng, co giãn theo khoảng cách camera
+      const d = camera.position.length();
+      scene.fog.color.copy(scene.background);
+      scene.fog.near = d + R * 0.6; scene.fog.far = d + R * 1.6 + (night ? 24 : 34);
+    }
+    // ban ngày nắng vàng ấm, ban đêm ánh trăng xanh bạc
+    sun.current.color.lerp(col.set(night ? '#b4ccff' : mode === 'dusk' || dawn ? '#ffb070' : mode === 'omen' ? '#ff6a5a' : '#ffe7b0'), k);
+    sun.current.intensity = damp(sun.current.intensity, night ? 0.75 : mode === 'omen' ? 0.8 : 1.8, 1.2, dt);
+    amb.current.color.lerp(col.set(night ? '#8ea6ff' : '#e3f0ff'), k);
+    amb.current.groundColor.lerp(col.set(night ? '#27453a' : '#4f8a3a'), k);
     amb.current.intensity = damp(amb.current.intensity, night ? 0.42 : mode === 'omen' ? 0.6 : 1.1, 1.2, dt);
     back.current.intensity = damp(back.current.intensity, night ? 0.3 : 0.8, 1.2, dt);
   });
   return <>
     <fog attach="fog" args={['#7fd4ff', 45, 115]} />
     <hemisphereLight ref={amb} args={['#e3f0ff', '#4f8a3a', 1.1]} />
-    <directionalLight ref={sun} position={[10, 20, 8]} intensity={1.8} />
+    <directionalLight key={R} ref={sun} position={[18, 36, 14]} intensity={1.8} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.04}>
+      <orthographicCamera attach="shadow-camera" args={[-R - 7, R + 7, R + 7, -R - 7, 1, 90]} />
+    </directionalLight>
     <directionalLight ref={back} position={[-8, 8, -14]} color="#a5b4ff" intensity={0.8} />
   </>;
 }
@@ -298,7 +307,7 @@ export default function AmazonEnvironment({ mode = 'day', R = 9 }) {
   const night = mode === 'night';
   // userData.noShadow: đống lửa không tính bóng cho rừng, giữ máy nhẹ
   return <group userData={{ noShadow: true }}>
-    <Sky mode={mode} />
+    <Sky mode={mode} R={R} />
     <Celestial mode={mode} />
     {night && <><Stars radius={70} depth={20} count={1500} factor={3} fade /><Fireflies R={R} /></>}
     <Jungle R={R} />

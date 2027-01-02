@@ -121,24 +121,22 @@ function markShadows(o) {
     o.geometry.boundingSphere || o.geometry.computeBoundingSphere();
     // chỉ khối đủ lớn và đặc mới đổ bóng: bỏ mắt, móng, vật trong suốt cho nhẹ máy
     const big = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) > 0.25;
-    o.castShadow = big && !o.material.transparent && o.geometry.type !== 'CircleGeometry';
+    o.castShadow = big && !o.material.transparent && o.geometry.type !== 'CircleGeometry' && o.geometry.type !== 'RingGeometry';
     o.receiveShadow = true;
   }
   o.children.forEach(markShadows);
 }
+// Cần <Canvas shadows>.
 function useSoftShadows() {
-  const gl = useThree(s => s.gl), scene = useThree(s => s.scene), next = useRef(0);
-  useLayoutEffect(() => () => { gl.shadowMap.enabled = false; }, [gl]);
+  const scene = useThree(s => s.scene), next = useRef(0);
   useFrame(({ clock }) => {
-    // <Canvas> không có prop `shadows` sẽ tắt bóng mỗi lần React vẽ lại, nên bật lại trước mỗi khung hình
-    gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap;
     if (clock.elapsedTime < next.current) return;
     next.current = clock.elapsedTime + 0.5;
     markShadows(scene);
   });
 }
 
-const GLOW = { night: 62, omen: 44, dusk: 30, day: 9, calm: 9 };
+const GLOW = { night: 50, omen: 40, dusk: 30, day: 9, calm: 9 };
 export default function Campfire({ position = [0, 0, -0.6], mode = 'night', reach = 9 }) {
   const light = useRef(), bed = useRef(), time = useRef({ value: 0 }).current;
   const wood = useMemo(() => {
