@@ -2,7 +2,7 @@
 export const WOLVES=['soi','soi_trum','soi_con','soi_don'];
 // max:0 = vai cũ đã bỏ khỏi bộ bài
 export const ROLES = {
-  dan_lang:{name:'Dân Làng',team:'dan',pt:1,max:12},
+  dan_lang:{name:'Dân Làng',team:'dan',pt:1,max:15},
   tien_tri:{name:'Tiên Tri',team:'dan',pt:7,max:1},
   tien_tri_tap_su:{name:'Tiên Tri Tập Sự',team:'dan',pt:4,max:1},
   hao_quang:{name:'Tiên Tri Chức Năng',team:'dan',pt:3,max:1},
@@ -26,7 +26,7 @@ export const ROLES = {
   phap_su_cam:{name:'Pháp Sư Câm',team:'dan',pt:1,max:1},
   con_do:{name:'Du Côn',team:'dan',pt:0,max:1},
   xui_giuc:{name:'Kẻ Phá Rối',team:'dan',pt:-2,max:1},
-  soi:{name:'Ma Sói',team:'soi',pt:-6,max:8},
+  soi:{name:'Ma Sói',team:'soi',pt:-6,max:15},
   soi_con:{name:'Sói Con',team:'soi',pt:-8,max:1},
   soi_don:{name:'Sói Đơn Độc',team:'soi',pt:-5,max:1},
   lai_soi:{name:'Người Lai Sói',team:'dan',pt:-1,max:1},
