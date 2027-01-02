@@ -153,7 +153,7 @@ function createClips(bones, role) {
     ['Skill', 0.9, THREE.LoopOnce], ['Hit', 0.42, THREE.LoopOnce], ['Fall', 0.62, THREE.LoopOnce],
     ['Death', 1.1, THREE.LoopOnce], ['Victory', 1.25, THREE.LoopRepeat]
   ];
-  return definitions.map(([name, duration, repeat]) => {
+  return definitions.map(([name, duration, loopMode]) => {
     const tracks = [];
     const frames = 9;
     for (const [boneName] of BONE_LAYOUT) {
