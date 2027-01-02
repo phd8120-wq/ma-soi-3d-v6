@@ -32,7 +32,7 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
       <div className="row"><span>Dân</span>Sói</div>
       {Object.entries(TEAMS).map(([team, title]) => <div key={team}><h3>{title}</h3><div className="grid">{Object.entries(ROLES).filter(([, r]) => r.team === team && r.max > 0).map(([k, r]) => { const v = cfg[k] || 0; return <div className={`role ${team} ${v ? 'on' : ''}`} key={k}>
         <b className="icon">{GUIDE[k][0]}</b><span>{r.name}</span><small>{r.pt > 0 && '+'}{r.pt} điểm, tối đa {r.max}</small>
-        <div className="step">{k !== 'dan_lang' && isHost && <button aria-label={`Bớt ${r.name}`} disabled={!v} onClick={() => send('roles', k, v - 1)}>−</button>}<b>{v}</b>{k !== 'dan_lang' && isHost && <button aria-label={`Thêm ${r.name}`} disabled={v >= r.max} onClick={() => send('roles', k, v + 1)}>+</button>}</div>
+        <div className="step">{isHost && <button aria-label={`Bớt ${r.name}`} disabled={!v} onClick={() => send('roles', k, v - 1)}>−</button>}<b>{v}</b>{isHost && <button aria-label={`Thêm ${r.name}`} disabled={v >= r.max} onClick={() => send('roles', k, v + 1)}>+</button>}</div>
       </div>; })}</div></div>)}
       <h3>Thời gian (giây)</h3>
       {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180]].map(([k, label, min, max]) => { const save = e => +e.target.value !== config.times[k] && send('times', k, e.target.value); return <label className="row" key={k}>
