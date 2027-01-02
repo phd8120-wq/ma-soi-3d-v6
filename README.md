@@ -68,5 +68,7 @@ Frontend được phát qua Vercel; backend Socket.IO chấp nhận WebSocket v�
 - Firebase Console > Authentication > Settings > Authorized domains > Add domain: `<du-an>.vercel.app` (không có `https://`).
 
 ## Lưu ý
-- Trạng thái phòng nằm trong bộ nhớ: chỉ chạy 1 instance, khởi động lại là mất phòng.
-- Render gói Free ngủ sau 15 phút không có lưu lượng, lần vào sau chờ khoảng 1 phút.
+- Snapshot phòng được giữ trên Persistent Disk và khôi phục sau restart; người chơi cần dùng cùng trình duyệt/định danh khách hoặc cùng tài khoản Google để vào lại trong thời gian giữ phòng 10 phút.
+- Dùng một tab game trên mỗi hồ sơ trình duyệt đối với khách; nhiều tab cùng localStorage sẽ dùng chung một định danh và thay thế socket của nhau.
+- Backend hiện vẫn là single-instance; không scale ngang trước khi chuyển room state sang Redis/database dùng chung và bật Socket.IO Redis adapter.
+- Render gói Free có thể ngủ sau 15 phút không có lưu lượng; lần vào sau có thể phải chờ dịch vụ khởi động lại. Hãy kiểm tra gói hosting có hỗ trợ Persistent Disk.
