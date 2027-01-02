@@ -126,16 +126,3 @@ svg.logo{width:190px;margin:auto;filter:drop-shadow(0 0 16px #7f1d1d)}
 .tag{display:flex;align-items:center;gap:4px;white-space:nowrap;font:700 12px Philosopher,serif;color:#fff;pointer-events:none}
 .tag span:not(.who){background:#120e10d9;border:1px solid var(--c);border-radius:8px;padding:1px 6px}
 .tag.gone{opacity:.45}
-select{font:inherit;background:#1c1719;color:inherit;padding:6px}
-.ava{display:inline-grid;vertical-align:middle;margin-right:4px;border:2px solid #fff}.sign .ava,.head .ava{width:18px;height:18px;font-size:11px}
-.swatch{width:12px;height:12px;border-radius:50%;flex:none}
-.head{display:grid;justify-items:center;gap:2px;white-space:nowrap}
-.pick{margin:0;padding:3px 9px;font-size:13px;background:#b91c1c;border:2px solid #fff;color:#fff}
-.dock{position:fixed;z-index:11;left:calc(50% + 170px);bottom:12px;transform:translateX(-50%);width:min(520px,calc(100% - 380px));max-height:40%;overflow:auto;text-align:center;padding:10px}
-.notice{position:fixed;z-index:12;top:64px;left:50%;transform:translateX(-50%)}
-.chosen{position:fixed;inset:0;z-index:40;display:grid;place-items:center;text-align:center;padding:16px;background:radial-gradient(circle,#450a0ae6,#000f)}
-.chosen h1{position:relative;font-size:clamp(40px,9vw,110px);color:#dc2626;text-shadow:0 4px 0 #7f1d1d,0 10px 2px #7f1d1dcc,0 18px 6px #450a0a,0 0 30px #f00;animation:throb .6s ease-in-out infinite alternate}
-.splat{position:absolute;inset:0;background:radial-gradient(circle at 12% 18%,#991b1b 0 7%,#0000 8%),radial-gradient(circle at 88% 22%,#7f1d1d 0 10%,#0000 11%),radial-gradient(circle at 78% 84%,#991b1b 0 6%,#0000 7%),radial-gradient(circle at 20% 80%,#7f1d1d 0 9%,#0000 10%),repeating-linear-gradient(90deg,#0000 0 37px,#991b1baa 37px 43px,#0000 43px 97px) top/100% 22% no-repeat}
-@keyframes throb{to{transform:scale(1.05)}}@media(prefers-reduced-motion:reduce){.chosen h1{animation:none}}
-@media(max-width:700px){.dock{left:50%;top:56px;bottom:auto;width:calc(100% - 24px);max-height:30%}}
-.tag .pick{pointer-events:auto}

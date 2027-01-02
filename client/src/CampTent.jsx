@@ -7,6 +7,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { spring } from './bounce.js';
 
+// 30 màu cho tối đa 30 người, xếp xen kẽ để hai lều cạnh nhau khác hẳn nhau
+export const PLAYER_COLORS = ['#ef3b4a', '#2f7df6', '#ffc61a', '#9b4dff', '#ff7a1a', '#12c2b0', '#ff5fa8', '#8ee02a', '#38c6ff', '#b5651d',
+  '#c81e78', '#f2f2f2', '#4b4ad9', '#ff8f7a', '#0f8a6a', '#d9a5ff', '#a8202f', '#ffee8a', '#1c4f9c', '#7fe8c4',
+  '#4a4f5c', '#d4a96a', '#ff3df2', '#6b8e23', '#9fd4ff', '#ffb347', '#6a2c91', '#007f99', '#1f9d2f', '#9aa6b8'];
+
 const W = 1.1, H = 1.75, BACK = -1.05, FRONT = 0.7;
 const v3 = (...a) => new THREE.Vector3(...a);
 const mix = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k);
@@ -165,6 +170,6 @@ export default function CampTent({ position, name, color, lit, onClick }) {
     </group>
     <sprite ref={halo} position={[0, 1.46, FRONT + 0.4]} scale={1.5}><spriteMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></sprite>
     <mesh ref={pool} position={[0, 0.045, FRONT + 0.75]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.25, 24]} /><meshBasicMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
-    <Html center position={[1.02, 0.84, FRONT + 0.42]} zIndexRange={[3, 0]}><div style={{ ...SIGN, borderColor: color }}>{name}</div></Html>
+    <Html center position={[1.02, 0.84, FRONT + 0.42]} zIndexRange={[5, 0]}><div style={{ ...SIGN, borderColor: color }}>{name}</div></Html>
   </group>;
 }

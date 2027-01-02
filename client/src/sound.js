@@ -55,7 +55,6 @@ const SFX = {
   shieldActivate(o, t) { [1, 2.76, 5.4].forEach(m => tone(o, t, 220 * m, 0.9, 0.14, 'square')); tone(o, t, 200, 0.6, 0.25, 'sine', 1400, 0.3); },
   gunshot(o, t) { noise(o, t, 0.3, 0.75, 'lowpass', 6000, 250); tone(o, t, 160, 0.22, 0.8, 'sine', 40, 0.003); },
   click(o, t) { tone(o, t, 950, 0.06, 0.35, 'triangle', 450, 0.003); },
-  chosen(o, t) { tone(o, t, 55, 2.8, 0.6, 'sawtooth', 38, 0.3); [0, 0.9, 1.8].forEach(d => tone(o, t + d, 70, 0.3, 0.7, 'sine', 35)); noise(o, t, 2.6, 0.12, 'bandpass', 300, 2400, 6, 1); },
   gavel(o, t) { [0, 0.3].forEach(d => { noise(o, t + d, 0.1, 0.5, 'lowpass', 900); tone(o, t + d, 190, 0.2, 0.6, 'sine', 80); }); },
   fanfare(o, t) { [[0, 60], [0.18, 64], [0.36, 67], [0.54, 72], [0.95, 67], [1.15, 72]].forEach(([d, n], i) => [0, 7, 12].forEach(x => tone(o, t + d, hz(n + x), i === 5 ? 1.4 : 0.25, 0.09, 'sawtooth', hz(n + x), 0.04))); },
   wolfWin(o, t) { howl(o, t); howl(o, t + 0.6, 0.75); howl(o, t + 1.2, 1.19); tone(o, t, 55, 3.4, 0.35, 'sawtooth', 41, 0.5); }

@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { play } from './sound.js';
 import { pose, SHOTS } from './poses.js';
@@ -95,8 +94,8 @@ Object.assign(LOOK, {
 });
 
 // home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
-export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, tag, onClick }) {
-  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), plate = useRef(), arms = useRef([]), legs = useRef([]);
+export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, onClick }) {
+  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), arms = useRef([]), legs = useRef([]);
   const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
   const [shown, setShown] = useState(role);
   const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
@@ -165,7 +164,6 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
     b.rotation.z = sp('roll', roll, 5, 0.45);
     b.rotation.y = spin ? m * Math.PI * 2 : party ? now * 4 : sp('turn', turn, 4, 0.5);
     b.position.y = y;
-    if (plate.current) plate.current.position.y = 2.55 * size + y * size; // bảng tên nhảy theo đầu
     head.current.rotation.x = sp('hx', headX, 4, 0.35);
     head.current.rotation.y = sp('hy', headY, 3.5, 0.5);
     head.current.rotation.z = sp('hz', -roll * 0.7, 3, 0.25); // đầu to nên lắc trễ theo thân
@@ -200,7 +198,6 @@ export function Chibi({ home, action, face, color, role, alive, night, bagAt, pa
     <group ref={ring} visible={false}><P g="ring" c={wolf ? '#d00054' : '#ffe66d'} glow={1.5} s={0.8} at={[0, 0.2, 0]} rotation-x={1.57} /></group>
     <group ref={smoke} visible={false}>{[0, 1, 2, 3, 4, 5].map(i => <P key={i} c={i % 2 ? '#14080c' : '#c9184a'} o={0.55} />)}</group>
     <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} c="#fff" o={0.7} visible={false} />)}</group>
-    {tag && <group ref={plate} position={[0, 2.55, 0]}><Html center zIndexRange={[5, 4]} style={{ pointerEvents: 'none' }}>{tag}</Html></group>}
     <group ref={bats} visible={false}>{[0, 1, 2, 3, 4].map(i => <group key={i}>{[-1, 1].map(x => <group key={x}><P c="#0a0a12" s={[0.24, 0.04, 0.13]} at={[x * 0.2, 0, 0]} /></group>)}</group>)}</group>
     <group scale={size}><group ref={body}>
       <P g="cap" c={fur} o={o} s={[0.4, 0.3, 0.36]} at={[0, 0.72, 0]} />

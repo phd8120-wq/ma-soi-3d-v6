@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Village from './Village.jsx';
 import Lobby from './Lobby.jsx';
-import Hud, { Dock, Chosen } from './Hud.jsx';
+import Hud from './Hud.jsx';
 import { socket, profile } from './socket.js';
 import { auth, loginGoogle, watchUser } from './firebase.js';
 import Handbook from './Handbook.jsx';
@@ -92,8 +92,7 @@ function App() {
   }
   function choose(id) {
     const t = room?.players.find(p => p.id === id), mine = room?.players.find(p => p.id === me?.id);
-    if (!t || !me || (['vote', 'chosen', 'defense', 'judge'].includes(room.phase) && room.muted === me.id)) return;
-    const save = () => !me.used.save && !sent.save && me.victims.includes(id) && act({ type: 'save', target: id });
+    if (!t || !me || (['vote', 'judge'].includes(room.phase) && room.muted === me.id)) return;
     if (room.phase === 'vote') {
       if (!mine.alive || !t.alive || (id === me.id && me.role === 'ngo')) return;
       play('click'); setVote(id); return socket.emit('game:vote', id);
@@ -103,26 +102,12 @@ function App() {
     if (night && me.role === 'ba_dong' ? t.alive : !t.alive) return;
     if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || (['nhan_ban', 'thoi_sao', 'tho_san', 'con_do'].includes(me.role) && id === me.id) || ['phan_boi', 'gay_roi'].includes(me.role))) return;
     if (night && ['ma_ca_rong'].includes(me.role) && me.mates.includes(id)) return;
-    if (night && me.role === 'phu_thuy') return poison && !me.used.poison && !sent.poison ? act({ type: 'poison', target: id }) : save();
+    if (night && me.role === 'phu_thuy') return poison && !me.used.poison && !sent.poison && act({ type: 'poison', target: id });
     play('click');
     const need = !night ? 1 : room.step === 'soi' ? me.bites : ['cupid', 'thoi_sao', 'con_do'].includes(me.role) ? 2 : 1;
     const next = [...new Set([...pick, id])];
     if (next.length < need) return setPick(next);
     act(night && room.step === 'soi' ? { targets: next } : { target: next[0], target2: next[1] });
-  }
-  // nút trên đầu nhân vật: trả về nhãn nếu người này là mục tiêu hợp lệ
-  function mark(id) {
-    const t = room?.players.find(p => p.id === id), mine = room?.players.find(p => p.id === me?.id);
-    if (!t || !mine || t.mod) return null;
-    const self = id === me.id;
-    if (room.phase === 'vote') return mine.alive && t.alive && room.muted !== me.id && room.exile !== me.id && room.exile !== id && !(self && me.role === 'ngo') ? (myVote === id ? '✔ ĐÃ BẦU' : '⚖️ CHỌN') : null;
-    const night = room.phase === 'night';
-    if (!me.turn || sent.done || (!night && room.phase !== 'hunter')) return null;
-    if (night && me.role === 'ba_dong' ? t.alive : !t.alive) return null;
-    if (night && ((room.step === 'soi' && me.mates.includes(id)) || id === me.blocked || ['phan_boi', 'gay_roi'].includes(me.role) || (self && ['nhan_ban', 'thoi_sao', 'tho_san', 'con_do'].includes(me.role)) || (me.role === 'ma_ca_rong' && me.mates.includes(id)))) return null;
-    if (night && me.role === 'phu_thuy') return poison && !me.used.poison && !sent.poison ? '☠️ CHỌN' : !me.used.save && !sent.save && me.victims.includes(id) ? '🧪 CỨU' : null;
-    if (pick.includes(id)) return '✔ ĐÃ CHỌN';
-    return ({ bao_ve: '🛡️', tien_tri: '🔮', soi: '🐺', phap_su_cam: '🤐', cupid: '💘', thoi_sao: '🎵' }[room.step] || (room.phase === 'hunter' ? '🎯' : '👆')) + ' CHỌN';
   }
   function judge(target, live) {
     play('click');
@@ -134,10 +119,8 @@ function App() {
     judged: Object.fromEntries((room.accused || []).map(id => [id, { ...room.judged?.[id], ...(id in myJudge && { [me.id]: myJudge[id] }) }])) } : room;
 
   return <>
-    {!room || room.phase === 'lobby' ? <Backdrop /> : <Village players={room.players} avatars={avatars} night={night} me={me} room={view} fx={fx} onPick={choose} mark={mark} />}
+    {!room || room.phase === 'lobby' ? <Backdrop /> : <Village players={room.players} avatars={avatars} night={night} me={me} room={view} fx={fx} onPick={choose} />}
     <nav><SoundControl /><button onClick={() => setBook(true)}>Sổ tay sinh tồn cho người mới</button><span className={online ? 'dot ok' : 'dot'} role="status" title={online ? 'Đã kết nối' : 'Đang kết nối'} aria-label={online ? 'Đã kết nối' : 'Đang kết nối'} /></nav>
-    {room && room.phase !== 'lobby' && <><Dock avatars={avatars} room={view} me={me} now={now} pick={pick} sent={sent} act={act} judge={judge} poison={poison} setPoison={setPoison} onError={setError} />
-      <Chosen room={view} me={me} /></>}
     {book && <Handbook onClose={() => setBook(false)} />}
     <aside className={!room || room.phase === 'lobby' ? 'full' : 'hud'}>
       {!room && <div className="home card">
@@ -154,7 +137,7 @@ function App() {
         <button disabled={code.length !== 6} onClick={() => go('room:join', code)}>Tham gia sinh tồn</button>
       </div>}
       {room?.phase === 'lobby' && <Lobby room={room} isHost={room.hostId === myId} myId={myId} look={look} onLook={changeLook} avatars={avatars} onError={setError} />}
-      {room && room.phase !== 'lobby' && <Hud room={view} me={me} chat={chat} avatars={avatars} />}
+      {room && room.phase !== 'lobby' && <Hud room={view} me={me} avatars={avatars} now={now} pick={pick} chat={chat} choose={choose} sent={sent} act={act} judge={judge} poison={poison} setPoison={setPoison} myVote={myVote} onError={setError} />}
       {error && <p role="alert">{error}</p>}
     </aside>
   </>;

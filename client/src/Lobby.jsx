@@ -30,7 +30,6 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
       <h3>Thời gian (giây)</h3>
       {[['night', 'Đêm', 10, 180], ['discuss', 'Thảo luận', 30, 600], ['vote', 'Bỏ phiếu', 10, 180]].map(([k, label, min, max]) => { const save = e => +e.target.value !== config.times[k] && send('times', k, e.target.value); return <label className="row" key={k}>
         <span>{label}</span><input type="range" min={min} max={max} step="5" key={config.times[k]} defaultValue={config.times[k]} disabled={!isHost} onInput={e => e.target.nextSibling.value = e.target.value} onPointerUp={save} onKeyUp={save} /><output>{config.times[k]}</output></label>; })}
-      <label className="row"><span>Biện minh</span><select value={config.times.defense} disabled={!isHost} onChange={e => send('times', 'defense', +e.target.value)}>{[0, 15, 30, 45, 60].map(v => <option key={v} value={v}>{v ? v + ' giây' : 'Tắt'}</option>)}</select></label>
       <label className="row"><span>Hiện vai khi chết</span><input type="checkbox" checked={config.reveal} disabled={!isHost} onChange={e => socket.emit('room:config', { ...config, reveal: e.target.checked })} /></label>
     </section>
   </div>;
