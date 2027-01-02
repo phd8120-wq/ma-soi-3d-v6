@@ -60,7 +60,7 @@ async function restoreRooms() {
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(v)) || 0));
 // ảnh đại diện do client nén sẵn (khoảng 35 KB); chỉ nhận ảnh bitmap nhúng base64
-const CHARACTER = /^(procedural|mr_stumble|ninja|samurai|soldier|wizard|tourist|snow|astronaut|farmer|miner|police|fire_fighter|dr_egg|elf|banana_guy|pinegator|yeti|monster|panda|mummy|skeleton|queen|king|capt_goldheart|chicken|baby_chicken|willy_penguin_stumble_guys|lionel_pessi|luis_baller|oliver_kaan|kiara|punk|silver_fox|warrior_stumble_guys__like|zoro_stumble_guys|stumble_guys_mercado_livre)$/;
+const CHARACTER = /^(procedural|mr_stumble|ninja|samurai|soldier|wizard|tourist|snow|astronaut|farmer|miner|police|fire_fighter|dr_egg|elf|banana_guy|pinegator|yeti|monster|panda|mummy|skeleton|queen|king|capt_goldheart|chicken|baby_chicken|willy_penguin_stumble_guys|lionel_pessi|luis_baller|oliver_kaan|kiara|punk|silver_fox|warrior_stumble_guys__like|zoro_stumble_guys|stumble_guys_mercado_livre_csm_ai)$/;
 const COLOR = /^#[0-9a-f]{6}$/i, AVATAR = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/, AVATAR_MAX = 60000;
 const editable = room => ['lobby', 'ended'].includes(room.phase);
 
