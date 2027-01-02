@@ -1,0 +1,232 @@
+import { useRef, useState } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
+import * as THREE from 'three';
+import { play } from './sound.js';
+import { pose, SHOTS } from './poses.js';
+import { spring } from './bounce.js';
+import { WOLVES } from '../../shared/roles.js';
+const { clamp } = THREE.MathUtils;
+export const Mat = ({ c, glow, o = 1 }) => <meshStandardMaterial color={c} emissive={glow ? c : '#000'} emissiveIntensity={glow ? 1.4 : 0} transparent={o < 1} opacity={o} />;
+export const Box = ({ s, c, glow, o, ...p }) => <mesh {...p}><boxGeometry args={s} /><Mat c={c} glow={glow} o={o} /></mesh>;
+export const Ball = ({ r, c, glow, o, ...p }) => <mesh {...p}><sphereGeometry args={[r, 20, 20]} /><Mat c={c} glow={glow} o={o} /></mesh>;
+export const Cone = ({ r, h, c, seg = 20, ...p }) => <mesh {...p}><coneGeometry args={[r, h, seg]} /><Mat c={c} /></mesh>;
+export const RUN = 1.6, ACT = 1.4;
+
+// hình và vật liệu dùng chung cho mọi nhân vật
+const G = { ball: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometry(1, 1, 1), cone: new THREE.ConeGeometry(1, 1, 16), cyl: new THREE.CylinderGeometry(1, 1, 1, 16), cap: new THREE.CapsuleGeometry(1, 1, 6, 14), ring: new THREE.TorusGeometry(1, 0.14, 8, 24) };
+const cache = {};
+const mat = (c, glow = 0, o = 1) => (cache[c + glow + o] ??= new THREE.MeshStandardMaterial({ color: c, emissive: glow ? c : '#000', emissiveIntensity: glow, roughness: 0.32, transparent: o < 1, opacity: o, depthWrite: o === 1 }));
+const P = ({ g = 'ball', c, s = 1, glow, o, at, ...p }) => <mesh geometry={G[g]} material={mat(c, glow, o)} scale={s} position={at} {...p} />;
+function Anim({ f, children }) {
+  const r = useRef();
+  useFrame(({ clock }) => f(r.current, clock.elapsedTime));
+  return <group ref={r}>{children}</group>;
+}
+
+const hat = (c, h = 0.7, r = 0.45, brim = 0.7) => <><P g="cyl" c={c} s={[brim, 0.07, brim]} at={[0, 0.42, 0]} /><P g="cone" c={c} s={[r, h, r]} at={[0, 0.45 + h / 2, 0]} /></>;
+const halo = c => <P g="ring" c={c} glow={1} s={0.35} at={[0, 0.75, 0]} rotation-x={Math.PI / 2} />;
+const coat = c => <P g="cyl" c={c} s={[0.43, 0.55, 0.43]} at={[0, 0.68, 0]} />;
+const stick = (c, tip) => <><P g="box" c={c} s={[0.07, 0.9, 0.07]} at={[0, -0.3, 0.15]} />{tip && <P c={tip} glow={1} s={0.12} at={[0, 0.2, 0.15]} />}</>;
+const potion = c => <group position={[0, -0.5, 0.15]}><P c={c} glow={1.2} s={0.16} /><P g="cyl" c="#fff" s={[0.05, 0.14, 0.05]} at={[0, 0.18, 0]} />
+  <Anim f={(g, t) => g.children.forEach((b, i) => (b.position.y = 0.25 + ((t * 0.6 + i / 3) % 1) * 0.5))}>{[0, 1, 2].map(i => <P key={i} c={c} glow={1} o={0.6} s={0.04} at={[(i - 1) * 0.07, 0, 0]} />)}</Anim></group>;
+// h: đầu, b: thân, r/l: tay, k: lưng
+const LOOK = {
+  dan_lang: { h: hat('#e9c46a', 0.3, 0.45, 0.8), b: <><P g="ring" c="#e63946" s={0.36} at={[0, 1.05, 0]} rotation-x={1.57} />{[-1, 1].map(x => <P key={x} g="box" c="#8d5a2b" s={[0.22, 0.5, 0.1]} at={[x * 0.24, 0.7, 0.36]} />)}</> },
+  tien_tri: { h: <><P c="#3d348b" s={[0.62, 0.62, 0.55]} at={[0, 0.08, -0.14]} /><P g="cone" c="#3d348b" s={[0.3, 0.5, 0.3]} at={[0, 0.7, -0.2]} /></>, r: <group position={[0, -0.55, 0.3]}><Anim f={(g, t) => { g.rotation.y = t * 2; g.position.y = Math.sin(t * 3) * 0.05; }}><P c="#7df9ff" glow={1.3} o={0.85} s={0.22} />{[0, 2, 4].map(a => <P key={a} c="#fff" glow={2} s={0.035} at={[Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32]} />)}</Anim></group> },
+  bao_ve: { h: <><P c="#adb5bd" s={[0.6, 0.45, 0.6]} at={[0, 0.25, -0.03]} /><P g="box" c="#e63946" s={[0.08, 0.3, 0.5]} at={[0, 0.72, 0]} /></>, l: <group position={[0, -0.4, 0.25]} rotation-x={1.57}><P g="cyl" c="#4cc9f0" glow={0.8} s={[0.42, 0.08, 0.42]} /><P c="#ffd60a" s={0.12} /></group> },
+  phu_thuy: { h: <>{hat('#5a189a', 0.9)}<P g="box" c="#ffd60a" s={[0.2, 0.14, 0.06]} at={[0, 0.55, 0.42]} /></>, b: <P g="cone" c="#7b2cbf" s={[0.55, 0.85, 0.55]} at={[0, 0.65, 0]} />, r: potion('#39ff88'), l: potion('#c77dff') },
+  tho_san: { h: hat('#7f4f24', 0.35, 0.4, 0.82), b: coat('#6f4518'), r: <group position={[0, -0.55, 0.2]}><P g="box" c="#432818" s={[0.1, 0.75, 0.1]} /><P g="box" c="#adb5bd" s={[0.75, 0.07, 0.07]} at={[0, -0.3, 0]} /></group> },
+  cupid: { h: halo('#ffd60a'), k: <Anim f={(g, t) => g.children.forEach((w, i) => (w.rotation.y = (i ? -1 : 1) * Math.sin(t * 9) * 0.6))}>{[-1, 1].map(x => <group key={x} position={[0, 0.9, -0.4]}><P c="#fff" s={[0.36, 0.22, 0.05]} at={[x * 0.42, 0.08, 0]} /><P c="#fff" s={[0.24, 0.13, 0.05]} at={[x * 0.32, -0.15, 0]} /></group>)}</Anim>, r: <><P g="ring" c="#ff5c8a" s={0.32} at={[0, -0.45, 0.15]} rotation-y={1.57} />{stick('#ffb3c6', '#ff5c8a')}</> },
+  tien_tri_tap_su: { h: hat('#4895ef', 0.45), r: <P c="#7df9ff" glow={1} s={0.12} at={[0, -0.5, 0.15]} /> },
+  gia_lang: { h: <P c="#f8f9fa" s={[0.35, 0.3, 0.2]} at={[0, -0.38, 0.4]} />, r: stick('#7f5539') },
+  phap_su_cam: { h: hat('#7b3fe4'), b: coat('#7b3fe4'), r: stick('#444', '#ffd23f') },
+  tham_tu: { h: hat('#8b6b47', 0.25), b: coat('#a68a64'), r: <P g="ring" c="#333" s={0.36} at={[0, -0.75, 0.2]} /> },
+  gay_roi: { h: hat('#f77f00', 0.4), r: <P g="cone" c="#ffd23f" s={[0.2, 0.3, 0.2]} at={[0, -0.55, 0.15]} /> },
+  ba_dong: { b: coat('#2f7d7a'), h: halo('#c9fff4'), r: stick('#2f7d7a', '#c9fff4') },
+  hoang_tu: { h: <>{[-0.22, 0, 0.22].map(x => <P key={x} g="cone" c="#ffd60a" glow={0.5} s={[0.1, 0.3, 0.1]} at={[x, 0.66, 0]} />)}</>, b: coat('#1d4ed8') },
+  ngo: { h: <>{hat('#06d6a0', 0.5)}<P c="#ef476f" s={0.13} at={[0, 1, 0]} /></> },
+  thi_truong: { h: hat('#22223b', 0.55, 0.38, 0.6), b: <P c="#ffd23f" glow={0.7} s={0.13} at={[0, 0.8, 0.42]} /> },
+  soi_nguyen: { h: halo('#9d4edd') }, phan_boi: { h: hat('#343a40', 0.3), r: stick('#ced4da') },
+  phap_su_soi: { h: hat('#14141f'), b: coat('#14141f'), r: stick('#444', '#ff006e') },
+  chan_doi: { h: <P c="#8d99ae" s={[0.4, 0.22, 0.35]} at={[0, 0.85, 0]} /> },
+  thoi_sao: { h: hat('#e85d04'), r: <P g="cyl" c="#f1d18a" s={[0.05, 0.8, 0.05]} at={[-0.15, -0.45, 0.2]} rotation-z={1.57} /> },
+  nhan_ban: { r: <P g="box" c="#cfefff" glow={0.4} s={[0.32, 0.45, 0.05]} at={[0, -0.5, 0.15]} /> },
+  giao_chu: { h: halo('#ff3b30'), b: coat('#a4161a'), r: stick('#444', '#ffd23f') }
+};
+
+Object.assign(LOOK, {
+  soi_nguyen: LOOK.dan_lang,
+  phap_su_soi: { h: <><P c="#0d0d14" s={[0.64, 0.64, 0.56]} at={[0, 0.08, -0.14]} /><P g="cone" c="#0d0d14" s={[0.32, 0.5, 0.32]} at={[0, 0.7, -0.18]} /></>, b: <P g="cone" c="#0d0d14" s={[0.56, 0.9, 0.56]} at={[0, 0.65, 0]} />, r: <>{stick('#2b2b2b')}<P c="#e9ecef" s={0.17} at={[0, 0.25, 0.15]} />{[-0.06, 0.06].map(x => <P key={x} c="#111" s={0.045} at={[x, 0.27, 0.3]} />)}</> },
+  chan_doi: { h: <>{[-0.25, 0, 0.25].map(x => <P key={x} c="#374151" s={x ? 0.2 : 0.3} at={[x, 1, 0]} />)}</> },
+  thoi_sao: { h: <>{hat('#2d6a4f', 0.45)}<P c="#f4a261" s={[0.07, 0.42, 0.05]} at={[0.34, 0.85, 0]} rotation-z={-0.6} /></>, r: <P g="cyl" c="#c9a227" s={[0.05, 1.1, 0.05]} at={[-0.2, -0.45, 0.25]} rotation-z={1.57} /> },
+  giao_chu: { b: <><P g="cone" c="#f8f9fa" s={[0.55, 0.88, 0.55]} at={[0, 0.65, 0]} /><P g="ring" c="#ffd23f" glow={0.6} s={0.46} at={[0, 0.3, 0]} rotation-x={1.57} /></>, h: halo('#ffd23f'), r: <group position={[0, -0.52, 0.22]}><P g="box" c="#5c3d1e" s={[0.5, 0.36, 0.09]} /><P g="box" c="#fff3c4" glow={0.4} s={[0.43, 0.3, 0.1]} /></group> }
+});
+
+Object.assign(LOOK, {
+  hao_quang: { h: halo('#c77dff') }, con_benh: { h: <P c="#84cc16" s={0.14} at={[0.4, 0.6, 0.2]} /> },
+  say_ruou: { r: <P g="cyl" c="#3f6212" s={[0.11, 0.45, 0.11]} at={[0, -0.55, 0.15]} /> }, tam_diem: { h: <P g="cone" c="#ffd23f" glow={1} s={[0.2, 0.3, 0.05]} at={[0, 0.85, 0]} /> },
+  ba_gia: { h: hat('#6b21a8', 0.35), r: stick('#7f5539') }, hoa_binh: { r: stick('#fff', '#86efac') },
+  luc_si: { b: <>{[-0.45, 0.45].map(x => <P key={x} c="#ffd6b0" s={0.25} at={[x, 0.95, 0]} />)}</> },
+  muc_su: { b: coat('#111827'), r: <><P g="box" c="#ffd23f" s={[0.07, 0.6, 0.07]} at={[0, -0.6, 0.2]} /><P g="box" c="#ffd23f" s={[0.3, 0.07, 0.07]} at={[0, -0.72, 0.2]} /></> },
+  con_do: { h: hat('#991b1b', 0.2) }, xui_giuc: { r: <P g="cone" c="#f97316" s={[0.22, 0.45, 0.22]} at={[0, -0.55, 0.2]} /> },
+  ma_ca_rong: { b: <><P g="cone" c="#111" s={[0.6, 0.95, 0.6]} at={[0, 0.65, -0.08]} /><P g="ring" c="#b91c1c" s={0.45} at={[0, 1.1, -0.1]} rotation-x={1.3} /></>, h: <>{[-0.07, 0.07].map(x => <P key={x} g="cone" c="#fff" s={[0.03, 0.12, 0.03]} at={[x, -0.24, 0.52]} rotation-x={Math.PI} />)}</> }
+});
+
+const cap = (c, gem) => <>{hat(c, 0.6)}{gem && <P c={gem} glow={1} s={0.11} at={[0, 0.4, 0.55]} />}</>;
+const cross = <><P g="box" c="#ffd23f" glow={0.8} s={[0.08, 0.65, 0.08]} at={[0, -0.6, 0.22]} /><P g="box" c="#ffd23f" glow={0.8} s={[0.32, 0.08, 0.08]} at={[0, -0.75, 0.22]} /></>;
+Object.assign(LOOK, {
+  hao_quang: { h: cap('#0d9488', '#10b981'), b: coat('#0f766e') },
+  con_benh: { b: <>{coat('#bfdbfe')}{[-0.2, 0, 0.2].map(x => <P key={x} g="box" c="#3b82f6" s={[0.05, 0.56, 0.02]} at={[x, 0.68, 0.43]} />)}</>, h: <P c="#86efac" o={0.45} s={0.6} />, r: <P g="box" c="#fff" s={[0.3, 0.2, 0.2]} at={[0, -0.55, 0.18]} /> },
+  tam_diem: { b: <P g="box" c="#f8fafc" s={[0.5, 0.5, 0.06]} at={[0, 0.55, 0.4]} />, r: <P g="cone" c="#ffd23f" glow={0.6} s={[0.18, 0.55, 0.05]} at={[0, -0.7, 0.2]} /> },
+  thi_truong: { h: hat('#111827', 0.8, 0.38, 0.62), b: <><P g="box" c="#dc2626" s={[0.14, 0.85, 0.05]} at={[0, 0.75, 0.4]} rotation-z={0.7} /><P c="#ffd23f" glow={0.8} s={0.12} at={[0.18, 0.88, 0.43]} /></> },
+  ba_gia: { h: <P c="#7c2d92" s={[0.62, 0.5, 0.56]} at={[0, 0.17, -0.1]} />, r: <>{stick('#7f5539')}<P g="ring" c="#7f5539" s={0.13} at={[0, 0.25, 0.15]} /></> },
+  hoa_binh: { h: <P g="ring" c="#4ade80" s={0.45} at={[0, 0.48, 0]} rotation-x={1.57} />, b: coat('#f8fafc'), r: stick('#4d7c0f', '#bbf7d0') },
+  hoang_tu: { h: LOOK.hoang_tu.h, b: <>{coat('#6d28d9')}<P g="ring" c="#fff" s={0.42} at={[0, 1.02, 0]} rotation-x={1.57} /></> },
+  luc_si: { b: <>{coat('#f1f5f9')}{[-0.48, 0.48].map(x => <P key={x} c="#ffd6b0" s={0.27} at={[x, 0.95, 0]} />)}</> },
+  ngo: { h: <>{[-1, 1].map(x => <group key={x}><P g="cone" c={x < 0 ? '#ef4444' : '#22c55e'} s={[0.22, 0.65, 0.22]} at={[x * 0.35, 0.65, 0]} rotation-z={-x * 0.8} /><P c="#ffd23f" glow={0.5} s={0.1} at={[x * 0.62, 0.9, 0]} /></group>)}</> },
+  muc_su: { b: <P g="cone" c="#7c5a3a" s={[0.55, 0.9, 0.55]} at={[0, 0.65, 0]} />, r: cross },
+  gay_roi: { h: cap('#475569'), b: <P g="cyl" c="#b45309" s={[0.36, 0.3, 0.36]} at={[0, 0.65, 0.48]} rotation-x={1.57} />, r: stick('#d6b98c', '#fff'), l: stick('#d6b98c', '#fff') },
+  con_do: { h: <><P c="#991b1b" s={[0.6, 0.32, 0.56]} at={[0, 0.33, 0]} /><P g="box" c="#991b1b" s={[0.4, 0.07, 0.35]} at={[0, 0.35, -0.6]} /></>, b: coat('#374151'), r: <>{[-0.12, 0.12].map(x => <P key={x} g="box" c="#854d0e" s={[0.06, 0.3, 0.06]} at={[x, -0.68, 0.18]} rotation-z={-x * 2} />)}</> },
+  xui_giuc: { h: cap('#db2777'), r: <P g="cone" c="#f97316" s={[0.24, 0.5, 0.24]} at={[0, -0.6, 0.22]} rotation-x={-1.57} /> },
+  soi_don: { h: <P g="box" c="#7f1d1d" s={[0.6, 0.05, 0.03]} at={[0, 0.07, 0.58]} rotation-z={0.25} /> },
+  lai_soi: { h: <>{[-0.18, 0.18].map(x => <P key={x} g="box" c="#1c1008" s={[0.28, 0.11, 0.06]} at={[x, 0.28, 0.5]} rotation-z={x * 1.8} />)}</> },
+  quan_tro: { h: hat('#0f172a', 0.75, 0.4, 0.65), b: <>{coat('#111827')}<P g="box" c="#fff" s={[0.14, 0.4, 0.04]} at={[0, 0.82, 0.43]} /></>, r: stick('#0f172a', '#fde047') }
+});
+
+// home: vị trí đứng; action: {dest, at, kind}; face: điểm cần nhìn khi bỏ phiếu
+export function Chibi({ home, action, face, color, role, alive, night, bagAt, party, cheer, bandage, lift = 0, tossed, tag, onClick }) {
+  const root = useRef(), shade = useRef(), body = useRef(), head = useRef(), eyes = useRef(), dust = useRef(), ring = useRef(), smoke = useRef(), sack = useRef(), bats = useRef(), plate = useRef(), arms = useRef([]), legs = useRef([]);
+  const s = useRef({ seed: Math.random() * 9, start: home, from: home, to: home, t0: 0, night, swap: -9, died: null, sp: {}, jelly: { x: 1, v: 0 } }).current;
+  const [shown, setShown] = useState(role);
+  const wolf = WOLVES.includes(shown), size = shown === 'soi_trum' ? 1.3 : shown === 'soi_con' ? 0.75 : shown === 'luc_si' ? 1.25 : 1, o = alive ? 1 : 0.4;
+  useFrame(({ clock }, delta) => {
+    const g = root.current, b = body.current, now = clock.elapsedTime, dt = Math.min(delta, 0.1), t = action ? (performance.now() - action.at) / 1000 : 99;
+    // khớp nối lò xo: góc đuổi theo tư thế đích, hơi lố rồi nảy lại
+    const sp = (key, target, freq, zeta) => spring((s.sp[key] ??= { x: target, v: 0 }), target, dt, freq, zeta);
+    const kick = v => (s.jelly.v += v); // v < 0: bẹp xuống, v > 0: vươn lên
+    const leg = RUN + ACT, n = action?.dest2 ? 2 : 1, second = n > 1 && t >= leg, tl = second ? t - leg : t;
+    const busy = t < leg * n + RUN, acting = t < leg * n && tl > RUN && tl < leg;
+    const goal = action?.dest && t < leg * n ? (second ? action.dest2 : action.dest) : home;
+    if (Math.hypot(goal[0] - s.to[0], goal[1] - s.to[1]) > 0.05) Object.assign(s, { from: [g.position.x, g.position.z], to: goal, t0: now });
+    // chạy theo đường Bezier cong nhẹ về phía giữa làng
+    const k = clamp((now - s.t0) / RUN, 0, 1), e = k * k * (3 - 2 * k), moving = k < 1 && Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]) > 0.1;
+    const bez = i => (1 - e) ** 2 * s.from[i] + 2 * (1 - e) * e * (s.from[i] + s.to[i]) * 0.4 + e * e * s.to[i];
+    g.position.x = bez(0); g.position.z = bez(1);
+    // kỹ năng tầm xa: đứng yên tại chỗ và quay mặt về mục tiêu ngay, kịp trước khi vật rời tay
+    const move = !moving && action ? pose(action.kind, t, tl, RUN, ACT) : null;
+    const ranged = move && SHOTS.includes(action.kind), next = ranged && t > RUN + 0.35 && action.look2; // Cupid, Du Côn: phát thứ hai
+    const look = moving ? s.to : (ranged && (next || action.look)) || face || (acting && (second ? action.look2 : action.look)) || [0, 0];
+    const yaw = Math.atan2(look[0] - g.position.x, look[1] - g.position.z), turned = (s.sp.yaw ??= { x: g.rotation.y, v: 0 });
+    g.rotation.y = spring(turned, turned.x + Math.atan2(Math.sin(yaw - turned.x), Math.cos(yaw - turned.x)), dt, ranged ? 4 : 2.6, ranged ? 0.75 : 0.6);
+    // biến hình khi đổi ngày/đêm hoặc đổi vai: nhảy xoay 360°, đổi trang phục giữa chừng
+    if (s.night !== night || (role !== shown && now - s.swap > 1)) { s.night = night; s.swap = now; kick(3.5); play('transformPop'); }
+    const m = (now - s.swap) / 0.9, spin = m < 1;
+    if (role !== shown && (m > 0.5 || !alive)) setShown(role);
+    // lấy đà khi nhận lệnh, khi xuất phát, khi phanh lại và khi bỏ phiếu
+    if (action && s.actAt !== action.at) { s.actAt = action.at; kick(-2.4); }
+    if (moving !== s.moving) { s.moving = moving; kick(moving ? -2 : -3.2); }
+    const voted = face ? face.join() : '';
+    if (voted !== s.voted) { s.voted = voted; if (voted) kick(-2.2); }
+    // dáng chạy lạch bạch: lắc hông, nhấc chân, mỗi bước chạm đất nhún một cái
+    const swing = moving ? Math.sin(now * 15) : 0, idle = Math.sin(now * 2 + s.seed);
+    if (moving) { play('step'); if (Math.sign(swing) !== s.foot) { s.foot = Math.sign(swing); kick(-1.3); } }
+    legs.current.forEach((l, i) => { if (!l) return; l.rotation.x = swing * (i ? -1.1 : 1.1); l.position.y = 0.42 + Math.max(0, swing * (i ? -1 : 1)) * 0.12; });
+    if (!alive) s.died ??= now; else s.died = null;
+    const fall = alive ? 0 : now - s.died, ghost = fall > 1.5;
+
+    /* tư thế đích */
+    let armX = [0, 1].map(i => moving ? swing * (i ? 1.5 : -1.5) : face && i ? -1.6 : acting ? -1.7 + (wolf ? Math.sin(t * 20) : ['seer', 'pi'].includes(action.kind) ? Math.sin(t * 8 + i * 3.14) * 0.6 : 0) : idle * 0.1);
+    let armZ = [0, 1].map(() => moving ? 0.4 + Math.abs(swing) * 0.35 : acting && action.kind === 'seer' ? 0.6 + Math.cos(t * 8) * 0.5 : 0.18 + idle * 0.04);
+    let lean = !alive && !ghost ? -1.5 : moving ? (wolf ? 0.6 : 0.3) : wolf ? 0.22 : 0, roll = swing * 0.15, turn = 0;
+    let headX = moving ? Math.abs(swing) * 0.12 - 0.06 : 0, headY = moving || acting || face ? 0 : Math.sin(now * 0.7 + s.seed) * 0.35;
+    const hop = acting && ['wolf', 'guard'].includes(action.kind) ? Math.abs(Math.sin((t - RUN) * 5)) * 0.8 : 0;
+    let y = ghost ? Math.min(1.6, (fall - 1.5) * 1.5) + Math.sin(now * 2) * 0.15 : spin ? Math.sin(m * Math.PI) * 1.6 : moving ? Math.abs(swing) * 0.24 : hop + Math.abs(Math.sin(now * 2.4 + s.seed)) * 0.06;
+    if (action?.kind === 'alpha' && t < 2.5) headX = -0.8;
+    // tư thế riêng của kỹ năng, ghi đè dáng mặc định ở trên
+    if (move) {
+      armX = move.arm; armZ = move.spread; turn = move.turn || 0; roll = move.roll || 0; y += move.hop || 0; headX = move.nod || 0; headY = move.shake || 0;
+      if (alive) lean = move.lean || 0;
+    }
+    if (action?.kind === 'turn' && t < 2.5) { y = -0.3; lean = 0.6; }
+    if (party || cheer) armX = [0, 1].map(() => -2.8 + Math.sin(now * 10) * 0.5);
+    if (party) y = Math.abs(Math.sin(now * 5)) * 2;
+    const drain = action?.kind === 'drain' && busy;
+    if (drain) { y = 1.1 + Math.sin(now * 5) * 0.15; lean = 0.45; }
+    if (action?.bad && acting) { lean = -1.4; y = 0; }
+    if (lift) y += lift;
+    if (tossed && moving) y = Math.sin(e * Math.PI) * 5; // Bà Già hất văng
+    if (shown === 'soi_don' && action?.kind === 'wolf' && acting) headX = -0.8; // tru riêng với trăng
+
+    /* áp vào khớp */
+    arms.current.forEach((a, i) => { if (!a) return; a.rotation.x = sp('ax' + i, armX[i], 5.5, 0.45); a.rotation.z = (i ? 1 : -1) * sp('az' + i, armZ[i], 4.5, 0.4); });
+    const falling = !alive && !ghost;
+    b.rotation.x = sp('lean', lean, falling ? 2.4 : 3.5, falling ? 0.3 : 0.45); // ngã xuống thì nảy lên vài cái
+    b.rotation.z = sp('roll', roll, 5, 0.45);
+    b.rotation.y = spin ? m * Math.PI * 2 : party ? now * 4 : sp('turn', turn, 4, 0.5);
+    b.position.y = y;
+    if (plate.current) plate.current.position.y = 2.55 * size + y * size; // bảng tên nhảy theo đầu
+    head.current.rotation.x = sp('hx', headX, 4, 0.35);
+    head.current.rotation.y = sp('hy', headY, 3.5, 0.5);
+    head.current.rotation.z = sp('hz', -roll * 0.7, 3, 0.25); // đầu to nên lắc trễ theo thân
+
+    /* co giãn như cao su: vươn dài khi bay lên, bẹp khi chạm đất, giữ nguyên thể tích */
+    const vy = dt > 0 ? (y - (s.y ?? y)) / dt : 0;
+    s.y = y;
+    if (y > 0.35 + lift) s.high = true;
+    else if (s.high && y < 0.15 + lift) { s.high = false; kick(-2.2); }
+    const sy = clamp(spring(s.jelly, 1 + clamp(vy * 0.04, -0.14, 0.18) + Math.sin(now * 2.4 + s.seed) * 0.018, dt, 5, 0.26), 0.7, 1.35);
+    b.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
+    const blot = 0.55 * clamp(1 - (y - lift) * 0.2, 0.4, 1); // bóng tròn dưới chân nhỏ lại khi nhảy cao
+    shade.current.scale.set(blot, 0.01, blot);
+
+    /* phụ kiện và hiệu ứng */
+    sack.current.visible = alive && bagAt != null && performance.now() - bagAt > RUN * 1000;
+    eyes.current.scale.y = (now + s.seed) % 3.5 < 0.12 ? 0.1 : 1;
+    const flying = drain && moving;
+    dust.current.visible = !drain;
+    body.current.visible = !flying; bats.current.visible = flying;
+    if (flying) bats.current.children.forEach((c, i) => { c.position.set(Math.sin(now * 6 + i * 1.3) * 0.7, 1.6 + Math.cos(now * 5 + i) * 0.5, Math.cos(now * 4 + i * 2) * 0.6); c.children.forEach((w, k) => (w.rotation.z = (k ? -1 : 1) * Math.sin(now * 22 + i) * 0.7)); });
+    ring.current.visible = spin;
+    if (spin) ring.current.scale.setScalar(0.5 + m * 1.2);
+    smoke.current.visible = wolf && m < 1.4;
+    smoke.current.children.forEach((p, i) => { const r = 0.3 + m; p.position.set(Math.cos(i * 1.05) * r, 0.6 + (i % 3) * 0.5, Math.sin(i * 1.05) * r); p.scale.setScalar(Math.max(0.01, 0.45 * (1.4 - m))); });
+    dust.current.children.forEach((p, i) => { const f = (now * 2.5 + i / 4) % 1; p.visible = moving; p.position.set((i % 2 ? 0.25 : -0.25), 0.1 + f * 0.4, -0.3 - f); p.scale.setScalar(0.22 * (1 - f)); });
+  });
+  const look = alive ? LOOK[shown] : null, skin = !alive ? '#eef6ff' : shown === 'ma_ca_rong' ? '#dfe3ee' : wolf ? '#8b8fa8' : '#ffd6b0', fur = wolf ? (shown === 'soi_don' ? '#aab0bd' : '#6b6f85') : color;
+  // chạm vào là nhân vật bẹp xuống rồi nảy lên
+  return <group ref={root} position={[s.start[0], 0, s.start[1]]} onClick={ev => { s.jelly.v -= 4; onClick?.(ev); }}>
+    <mesh ref={shade} geometry={G.cyl} material={mat('#000', 0, 0.22)} scale={[0.55, 0.01, 0.55]} position={[0, 0.05, 0]} />
+    <group ref={ring} visible={false}><P g="ring" c={wolf ? '#d00054' : '#ffe66d'} glow={1.5} s={0.8} at={[0, 0.2, 0]} rotation-x={1.57} /></group>
+    <group ref={smoke} visible={false}>{[0, 1, 2, 3, 4, 5].map(i => <P key={i} c={i % 2 ? '#14080c' : '#c9184a'} o={0.55} />)}</group>
+    <group ref={dust}>{[0, 1, 2, 3].map(i => <P key={i} c="#fff" o={0.7} visible={false} />)}</group>
+    {tag && <group ref={plate} position={[0, 2.55, 0]}><Html center zIndexRange={[5, 4]} style={{ pointerEvents: 'none' }}>{tag}</Html></group>}
+    <group ref={bats} visible={false}>{[0, 1, 2, 3, 4].map(i => <group key={i}>{[-1, 1].map(x => <group key={x}><P c="#0a0a12" s={[0.24, 0.04, 0.13]} at={[x * 0.2, 0, 0]} /></group>)}</group>)}</group>
+    <group scale={size}><group ref={body}>
+      <P g="cap" c={fur} o={o} s={[0.4, 0.3, 0.36]} at={[0, 0.72, 0]} />
+      <group ref={head} position={[0, 1.45, 0]}>
+        <P c={skin} o={o} s={[0.58, 0.54, 0.54]} />
+        <group ref={eyes} position={[0, 0.06, 0.48]}>{[-0.18, 0.18].map(x => <group key={x} position={[x, 0, 0]}>
+          <P c={wolf ? '#ff1030' : '#fff'} glow={wolf ? (night ? 2 : 0.8) : 0} s={[0.13, 0.16, 0.07]} /><P c="#1b1b2f" s={[0.07, 0.1, 0.04]} at={[0, -0.01, 0.06]} /><P c="#fff" glow={1} s={0.025} at={[0.03, 0.04, 0.1]} /></group>)}</group>
+        {[-1, 1].map(x => <group key={x}><P g="box" c="#3d2b1f" s={[0.18, 0.04, 0.04]} at={[x * 0.18, 0.27, 0.47]} rotation-z={x * (wolf ? 0.45 : -0.12)} /><P c="#ff8fab" o={0.7 * o} s={[0.09, 0.05, 0.03]} at={[x * 0.34, -0.1, 0.42]} /></group>)}
+        {wolf ? <><P c="#c5c8d6" s={[0.22, 0.16, 0.24]} at={[0, -0.14, 0.5]} /><P c="#1b1b2f" s={0.07} at={[0, -0.08, 0.73]} />{[-1, 1].map(x => <P key={x} g="cone" c="#4b4f63" s={shown === 'soi_con' ? [0.27, 0.68, 0.16] : [0.18, 0.5, 0.12]} at={[x * 0.34, 0.6, 0]} rotation-z={-x * 0.3} />)}</>
+          : <P c="#7a1f3d" s={[0.11, 0.05, 0.03]} at={[0, -0.17, 0.52]} />}
+        {look?.h}
+      </group>
+      {[-1, 1].map((x, i) => <group key={x} ref={e => (arms.current[i] = e)} position={[x * 0.46, 1, 0]} rotation-z={x * 0.18}>
+        <P g="cap" c={fur} o={o} s={[0.12, 0.2, 0.12]} at={[0, -0.2, 0]} /><P c={skin} o={o} s={0.14} at={[0, -0.45, 0]} />
+        {wolf && [-0.07, 0, 0.07].map(d => <P key={d} g="cone" c="#fff" s={[0.035, 0.32, 0.035]} at={[d, -0.66, 0.05]} rotation-x={Math.PI} />)}
+        {i ? look?.r : look?.l}</group>)}
+      {[-0.19, 0.19].map((x, i) => <group key={x} ref={e => (legs.current[i] = e)} position={[x, 0.42, 0]}>
+        <P g="cap" c="#3b4a78" o={o} s={[0.14, 0.13, 0.14]} at={[0, -0.15, 0]} /><P c="#22223b" o={o} s={[0.17, 0.11, 0.24]} at={[0, -0.31, 0.06]} /></group>)}
+      {wolf && <><P c="#c5c8d6" s={[0.42, 0.2, 0.4]} at={[0, 1, 0]} /><P g="cone" c="#6b6f85" s={[0.18, 0.7, 0.18]} at={[0, 0.6, -0.55]} rotation-x={-2.1} /></>}
+      {look?.b}{look?.k}
+      {/* khăn quàng đúng màu lều, sói hay đổi trang phục vẫn nhận ra chủ lều */}
+      <P g="ring" c={color} o={o} s={wolf ? 0.45 : 0.4} at={[0, 0.98, 0]} rotation-x={1.57} />
+      <P g="cone" c={color} o={o} s={[0.15, 0.26, 0.07]} at={[0, 0.83, wolf ? 0.45 : 0.4]} rotation-x={Math.PI} />
+      {alive && bandage && <><P g="ring" c="#fff" s={0.42} at={[0, 0.8, 0]} rotation-x={1.2} /><P g="box" c="#dc2626" s={[0.12, 0.12, 0.05]} at={[0.15, 0.85, 0.42]} /></>}
+      {alive && shown === 'soi_trum' && <>{[-2, -1, 0, 1, 2].map(i => <P key={i} g="cone" c="#23232e" s={[0.16, 0.55, 0.16]} at={[i * 0.2, 1.15, -0.34]} rotation={[-0.9, 0, -i * 0.25]} />)}<P g="box" c="#7a0010" s={[0.04, 0.42, 0.03]} at={[0.2, 1.52, 0.57]} rotation-z={0.6} /></>}
+      <group ref={sack} position={[0, 1.6, 0]} visible={false}><P g="cyl" c="#a1865f" s={[0.66, 0.85, 0.66]} /><P g="ring" c="#5c4a32" s={0.62} at={[0, -0.36, 0]} rotation-x={1.57} /></group>
+    </group></group>
+  </group>;
+}
