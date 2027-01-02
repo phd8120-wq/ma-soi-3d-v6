@@ -190,6 +190,6 @@ export default function CampTent({ position, name, color, lit, onClick }) {
     </group>
     <sprite ref={halo} position={[0, 1.46, FRONT + 0.4]} scale={1.5}><spriteMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></sprite>
     <mesh ref={pool} position={[0, 0.045, FRONT + 0.75]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.25, 24]} /><meshBasicMaterial map={a.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
-    <Html center position={[1.02, 0.84, FRONT + 0.42]} zIndexRange={[5, 0]}><div style={{ ...SIGN, borderColor: color }}>{name}</div></Html>
+    <Html center position={[0, 2.05, -0.18]} zIndexRange={[5, 0]}><div className="camp-name" title={name} style={{ ...SIGN, borderColor: color }}>{name}</div></Html>
   </group>;
 }
