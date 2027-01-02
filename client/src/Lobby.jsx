@@ -3,7 +3,7 @@ import { ROLES, fillVillagers, balance } from '../../shared/roles.js';
 import { GUIDE, TEAMS } from './guide.js';
 import { socket } from './socket.js';
 import Identity, { Ava } from './Identity.jsx';
-import { colorsOf } from './look.js';
+import { colorsOf, CHARACTER_MODELS, DEFAULT_CHARACTER } from './look.js';
 export default function Lobby({ room, isHost, myId, look, onLook, avatars, onError }) {
   const [copied, setCopied] = useState(false);
   const { config, players } = room, cfg = fillVillagers(config.roles, players.length), score = balance(cfg);
@@ -14,6 +14,13 @@ export default function Lobby({ room, isHost, myId, look, onLook, avatars, onErr
       <h2>Phòng <span className="code">{room.code}</span></h2>
       <button className="go" onClick={() => navigator.clipboard.writeText(`${location.origin}?room=${room.code}`).then(() => setCopied(true))}>{copied ? 'Đã chép link' : 'Sao chép link mời'}</button>
       {mine && <Identity look={look} onChange={onLook} name={mine.name} photo={mine.photo} />}
+      <label className="character-choice"><span>Nhân vật của bạn</span>
+        <select value={look.character || DEFAULT_CHARACTER} onChange={e => onLook({ character: e.target.value })}>
+          <option value="procedural">Chibi cổ điển</option>
+          {CHARACTER_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+        </select>
+        <small>Model được giữ cho các ván sau trên thiết bị này.</small>
+      </label>
       <h3>Người chơi {players.length}/30</h3>
       {players.map(p => <div className="row" key={p.id}><Ava src={avatars[p.id] || p.photo} name={p.name} color={colors[p.id]} /><span>{p.name}</span>{p.id === room.hostId && <em>Chủ phòng</em>}</div>)}
       {isHost ? <button className="go" onClick={() => socket.emit('game:start', r => onError(r.error || ''))}>Bắt đầu ván</button> : <p>Chờ chủ phòng bắt đầu.</p>}
